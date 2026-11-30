@@ -118,6 +118,7 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
     val active = vms.getOrNull(tabs.ids.indexOf(tabs.active)) ?: vm0
     val multi = tabs.ids.size > 1
     val shown = remember { HashSet<Long>() }
+    val miniVisible = MediaEngine.audioActive && !active.audioOpen && active.playing == null && active.viewer == null
 
     LaunchedEffect(active, active.message) {
         val m = active.message ?: return@LaunchedEffect
@@ -151,6 +152,7 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
             Page.SHARE -> ShareScreen(active)
             Page.ARCHIVE -> ArchiveScreen(active)
             Page.ASSOCIATIONS -> AssociationsScreen(active)
+            Page.SEARCH -> SearchScreen(active)
             Page.SETTINGS -> SettingsScreen(active)
             Page.FILES -> {}
         }
@@ -192,12 +194,26 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 onClearDefault = { active.clearDefault(r.key) }
             )
         }
-        active.playing?.let { f ->
-            MediaPlayerScreen(
-                file = f,
-                isAudio = kindOfExt(f.extension.lowercase()) == FileKind.AUDIO,
+        active.playing?.let { s ->
+            VideoPlayerScreen(
+                state = s,
                 onClose = { active.closePlayer() },
                 onFallback = { active.playerFallback(it) }
+            )
+        }
+        if (active.audioOpen && MediaEngine.audioActive) {
+            AudioPlayerScreen(
+                onClose = { active.closeAudioScreen() },
+                onStop = { active.stopAudio() }
+            )
+        }
+        if (miniVisible) {
+            MiniPlayer(
+                onOpen = { active.openAudioScreen() },
+                onStop = { active.stopAudio() },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
             )
         }
         active.viewer?.let { s ->
@@ -206,7 +222,8 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 trashEnabled = active.settings.trashEnabled,
                 onClose = { active.closeViewer() },
                 onShare = { shareFiles(context, listOf(it)) },
-                onDelete = { active.deleteFromViewer(it) }
+                onDelete = { active.deleteFromViewer(it) },
+                onOpenWith = { active.openFileFlow(toItem(it), forceAsk = true) }
             )
         }
         active.busy?.let {
@@ -219,6 +236,7 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
             Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
+                .padding(bottom = if (miniVisible) 76.dp else 0.dp)
         )
     }
 }
@@ -556,7 +574,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                             }
                         }
                         if (inFolder && !vm.searching) {
-                            IconButton(onClick = { vm.startSearch() }) {
+                            IconButton(onClick = { vm.openSearch(vm.currentDir) }) {
                                 Icon(Icons.Default.Search, contentDescription = "Search")
                             }
                         }
@@ -1242,6 +1260,32 @@ internal fun SectionTitle(text: String) {
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchPill(onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Row(
+            Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(14.dp))
+            Text(
+                "Search your whole device",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyLarge
+            )
+        }
+    }
+}
+
 @Composable
 private fun CategoryGrid(onOpen: (Category) -> Unit) {
     Column(
@@ -1315,6 +1359,7 @@ private fun HomeContent(
     val spaces = remember(roots) { roots.map { StorageInfo(it, it.dir.totalSpace, it.dir.freeSpace) } }
 
     LazyColumn(Modifier.fillMaxSize()) {
+        item { SearchPill(onClick = { vm.openSearch(null) }) }
         item { SectionTitle("Storage") }
         items(spaces) { info ->
             val used = if (info.total > 0) (info.total - info.free).toFloat() / info.total.toFloat() else 0f

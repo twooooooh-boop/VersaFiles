@@ -443,7 +443,7 @@ fun SettingsScreen(vm: FileManagerViewModel) {
 
             SectionTitle("About")
             Text(
-                "VersaFiles 1.6",
+                "VersaFiles 1.7",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, bottom = 32.dp)

@@ -21,7 +21,7 @@ import kotlin.concurrent.thread
 
 const val MAX_EDIT_BYTES = 200L * 1024
 
-enum class Page { FILES, TRASH, ANALYZER, DUPLICATES, CLEANER, APPS, SHARE, ARCHIVE, ASSOCIATIONS, SETTINGS }
+enum class Page { FILES, TRASH, ANALYZER, DUPLICATES, CLEANER, APPS, SHARE, ARCHIVE, ASSOCIATIONS, SEARCH, SETTINGS }
 
 data class PasteBuffer(val files: List<File>, val move: Boolean)
 
@@ -82,7 +82,9 @@ class FileManagerViewModel : ViewModel() {
         private set
     var editing by mutableStateOf<File?>(null)
         private set
-    var playing by mutableStateOf<File?>(null)
+    var playing by mutableStateOf<ViewerState?>(null)
+        private set
+    var audioOpen by mutableStateOf(false)
         private set
     var pdfFile by mutableStateOf<File?>(null)
         private set
@@ -152,6 +154,22 @@ class FileManagerViewModel : ViewModel() {
         private set
     var assocEditor by mutableStateOf<AssocEditor?>(null)
         private set
+    var gQuery by mutableStateOf("")
+        private set
+    var gScope by mutableStateOf(0)
+        private set
+    var gKinds by mutableStateOf<Set<FileKind>>(emptySet())
+        private set
+    var gResults by mutableStateOf<List<FileItem>>(emptyList())
+        private set
+    var gRunning by mutableStateOf(false)
+        private set
+    var gScanned by mutableStateOf(0L)
+        private set
+    var gFolder by mutableStateOf<File?>(null)
+        private set
+    var recentSearches by mutableStateOf<List<String>>(emptyList())
+        private set
 
     // shared between all tabs
     var settings: Settings
@@ -188,6 +206,7 @@ class FileManagerViewModel : ViewModel() {
     private var pending: PendingDelete? = null
     private var pendingJob: Job? = null
     private var archiveSession: ArchiveSession? = null
+    private var gJob: Job? = null
 
     /** Any unexpected error inside a background job becomes a message instead of a crash. */
     private val safeHandler = CoroutineExceptionHandler { _, e ->
@@ -210,6 +229,7 @@ class FileManagerViewModel : ViewModel() {
         ascending = p.ascending
         showHidden = p.showHidden
         viewMode = if (p.gridView) ViewMode.GRID else ViewMode.LIST
+        recentSearches = p.recentSearches
         if (!SharedState.loaded) {
             SharedState.loaded = true
             settings = p.loadSettings()
@@ -560,7 +580,7 @@ class FileManagerViewModel : ViewModel() {
                 val list = if (item.file in images) images else listOf(item.file)
                 viewer = ViewerState(list, list.indexOf(item.file).coerceAtLeast(0))
             }
-            "media" -> playing = item.file
+            "media" -> openMedia(item, pool)
             "pdf" -> pdfFile = item.file
             "text" -> openText(item)
             "axml" -> openAxml(item)
@@ -640,6 +660,105 @@ class FileManagerViewModel : ViewModel() {
 
     fun closeAssocEditor() {
         assocEditor = null
+    }
+
+    private fun openMedia(item: FileItem, pool: List<FileItem>) {
+        val ctx = appContext ?: return
+        val kind = if (item.kind == FileKind.OTHER) Sniffer.kind(item.file) ?: item.kind else item.kind
+        val same = pool.filter { it.kind == kind }.map { it.file }
+        val list = if (item.file in same) same else listOf(item.file)
+        val idx = list.indexOf(item.file).coerceAtLeast(0)
+        if (kind == FileKind.AUDIO) {
+            MediaEngine.playAudio(ctx, list, idx)
+            audioOpen = true
+        } else {
+            playing = ViewerState(list, idx)
+        }
+    }
+
+    fun openAudioScreen() {
+        audioOpen = true
+    }
+
+    fun closeAudioScreen() {
+        audioOpen = false
+    }
+
+    fun stopAudio() {
+        audioOpen = false
+        appContext?.let { MediaEngine.stopAudio(it) }
+    }
+
+    // ---------- whole-device search ----------
+
+    fun openSearch(folder: File?) {
+        gFolder = folder
+        gScope = if (folder != null) 3 else 0
+        page = Page.SEARCH
+        restartSearch(0L)
+    }
+
+    fun setSearchQuery(q: String) {
+        gQuery = q
+        restartSearch(300L)
+    }
+
+    fun setSearchScope(s: Int) {
+        gScope = s
+        restartSearch(0L)
+    }
+
+    fun toggleSearchKind(kinds: Set<FileKind>) {
+        gKinds = if (kinds.all { it in gKinds }) gKinds - kinds else gKinds + kinds
+        restartSearch(0L)
+    }
+
+    fun rememberSearch() {
+        val q = gQuery.trim()
+        if (q.length < 2) return
+        val list = (listOf(q) + recentSearches.filter { !it.equals(q, ignoreCase = true) }).take(10)
+        recentSearches = list
+        prefs?.recentSearches = list
+    }
+
+    fun clearRecentSearches() {
+        recentSearches = emptyList()
+        prefs?.recentSearches = emptyList()
+    }
+
+    private fun restartSearch(delayMs: Long) {
+        gJob?.cancel()
+        val ctx = appContext ?: return
+        val q = gQuery
+        val kinds = gKinds
+        if (q.isBlank() && kinds.isEmpty()) {
+            gResults = emptyList()
+            gRunning = false
+            gScanned = 0L
+            return
+        }
+        val all = storageRoots(ctx).map { it.dir }
+        val roots: List<File> = when (gScope) {
+            3 -> listOfNotNull(gFolder)
+            1 -> all.take(1)
+            2 -> all.drop(1)
+            else -> all
+        }
+        val hidden = showHidden
+        gRunning = true
+        gScanned = 0L
+        gJob = launchSafe {
+            if (delayMs > 0L) delay(delayMs)
+            withContext(Dispatchers.IO) {
+                GlobalSearch.run(
+                    ctx, q, kinds, roots, hidden,
+                    { list -> gResults = list },
+                    { n -> gScanned = n },
+                    { isActive }
+                )
+            }
+            gRunning = false
+        }
     }
 
     fun closeHex() {
@@ -1147,6 +1266,8 @@ class FileManagerViewModel : ViewModel() {
         analyzerJob?.cancel()
         dupJob?.cancel()
         cleanJob?.cancel()
+        gJob?.cancel()
+        gRunning = false
         analyzing = false
         dupScanning = false
         cleanScanning = false

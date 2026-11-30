@@ -40,6 +40,12 @@ class Prefs(context: Context) {
             sp.edit().putString("favs", value.joinToString("\n")).apply()
         }
 
+    var recentSearches: List<String>
+        get() = (sp.getString("recent_searches", "") ?: "").split("\n").filter { it.isNotBlank() }
+        set(value) {
+            sp.edit().putString("recent_searches", value.joinToString("\n")).apply()
+        }
+
     /** "Always open with" choices: file extension -> target id. */
     var openDefaults: Map<String, String>
         get() = (sp.getString("open_defaults", "") ?: "").split("\n").mapNotNull { line ->
