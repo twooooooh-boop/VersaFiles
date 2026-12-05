@@ -36,6 +36,14 @@ data class ViewerState(val files: List<File>, val index: Int)
 
 data class DecodedDoc(val title: String, val text: String)
 
+data class ConfirmRequest(
+    val title: String,
+    val message: String,
+    val confirmLabel: String,
+    val destructive: Boolean,
+    val action: () -> Unit
+)
+
 private class PendingDelete(val restore: () -> Unit, val commit: () -> Unit)
 
 class FileManagerViewModel : ViewModel() {
@@ -153,6 +161,8 @@ class FileManagerViewModel : ViewModel() {
     var axmlDoc by mutableStateOf<DecodedDoc?>(null)
         private set
     var assocEditor by mutableStateOf<AssocEditor?>(null)
+        private set
+    var confirmRequest by mutableStateOf<ConfirmRequest?>(null)
         private set
     var gQuery by mutableStateOf("")
         private set
@@ -288,6 +298,35 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun selectedFiles(): List<File> = items.filter { it.path in selected }.map { it.file }
+
+    /** Shows a confirmation panel, then runs action. Skipped when confirmations are turned off in Settings. */
+    fun ask(
+        title: String,
+        message: String,
+        confirmLabel: String = "Confirm",
+        destructive: Boolean = true,
+        action: () -> Unit
+    ) {
+        if (!settings.confirmDangerous) {
+            action()
+            return
+        }
+        confirmRequest = ConfirmRequest(title, message, confirmLabel, destructive, action)
+    }
+
+    fun answerConfirm(yes: Boolean) {
+        val r = confirmRequest
+        confirmRequest = null
+        if (yes && r != null) r.action()
+    }
+
+    fun requestCancelTask() {
+        ask(
+            "Stop this operation?",
+            "Files that were already processed stay as they are.",
+            "Stop"
+        ) { cancelTask() }
+    }
 
     fun showMessage(text: String, actionLabel: String? = null, action: (() -> Unit)? = null) {
         message = UiMessage(System.nanoTime(), text, actionLabel, action)
@@ -521,6 +560,7 @@ class FileManagerViewModel : ViewModel() {
             val targets = withContext(Dispatchers.IO) { OpenWith.targets(ctx, item, maxEdit) }
             if (!forceAsk) {
                 val saved = SharedState.defaults[key]
+                    ?: OpenWith.kindKey(item.kind)?.let { SharedState.defaults["*$it"] }
                 val savedTarget = if (saved != null) targets.firstOrNull { it.id == saved } else null
                 if (savedTarget != null) {
                     launchTarget(savedTarget, item, pool)
@@ -645,7 +685,7 @@ class FileManagerViewModel : ViewModel() {
     fun editAssociation(ext: String) {
         val ctx = appContext ?: return
         launchSafe {
-            val targets = withContext(Dispatchers.IO) { OpenWith.targetsForExt(ctx, ext) }
+            val targets = withContext(Dispatchers.IO) { OpenWith.targetsForExt(ctx, OpenWith.categoryRepExt(ext) ?: ext) }
             assocEditor = AssocEditor(ext, targets, SharedState.defaults[ext])
         }
     }
@@ -655,7 +695,8 @@ class FileManagerViewModel : ViewModel() {
         SharedState.defaults = map
         prefs?.openDefaults = map
         assocEditor = null
-        showMessage("Always open .$ext files with ${OpenWith.describe(id)}")
+        val what = if (ext.startsWith("*")) OpenWith.categoryLabel(ext).lowercase() else ".$ext files"
+        showMessage("Always open $what with ${OpenWith.describe(id)}")
     }
 
     fun closeAssocEditor() {
@@ -997,6 +1038,23 @@ class FileManagerViewModel : ViewModel() {
     fun paste() {
         val cb = clipboard ?: return
         val dir = currentDir ?: return
+        if (settings.conflictMode == 1) {
+            val clash = cb.files.count {
+                File(dir, it.name).exists() && it.parentFile?.canonicalPath != dir.canonicalPath
+            }
+            if (clash > 0) {
+                ask(
+                    "Replace existing files?",
+                    "$clash item(s) with the same name already exist in this folder and will be replaced.",
+                    "Replace"
+                ) { doPaste(cb, dir) }
+                return
+            }
+        }
+        doPaste(cb, dir)
+    }
+
+    private fun doPaste(cb: PasteBuffer, dir: File) {
         if (cb.move) clipboard = null
         val mode = settings.conflictMode
         val p = TaskProgress()

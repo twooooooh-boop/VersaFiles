@@ -82,7 +82,14 @@ fun TrashScreen(vm: FileManagerViewModel) {
                 },
                 actions = {
                     if (vm.trashEntries.isNotEmpty()) {
-                        IconButton(onClick = { vm.restoreAllTrash() }) {
+                        IconButton(onClick = {
+                            vm.ask(
+                                "Restore everything?",
+                                "All ${vm.trashEntries.size} item(s) go back to where they were deleted from.",
+                                "Restore all",
+                                destructive = false
+                            ) { vm.restoreAllTrash() }
+                        }) {
                             Icon(Icons.Default.RestoreFromTrash, contentDescription = "Restore all")
                         }
                         IconButton(onClick = { confirmEmpty = true }) {
@@ -162,7 +169,13 @@ fun TrashScreen(vm: FileManagerViewModel) {
                             IconButton(onClick = { vm.restoreTrash(e) }) {
                                 Icon(Icons.Default.Restore, contentDescription = "Restore")
                             }
-                            IconButton(onClick = { vm.purgeTrash(e) }) {
+                            IconButton(onClick = {
+                                vm.ask(
+                                    "Delete forever?",
+                                    "${item.name} will be removed from the trash.",
+                                    "Delete forever"
+                                ) { vm.purgeTrash(e) }
+                            }) {
                                 Icon(Icons.Default.DeleteForever, contentDescription = "Delete forever")
                             }
                         }
@@ -328,7 +341,13 @@ fun DuplicatesScreen(vm: FileManagerViewModel) {
                         TextButton(onClick = vm::autoSelectDuplicates) { Text("Auto-select") }
                         IconButton(
                             enabled = vm.dupSelected.isNotEmpty(),
-                            onClick = vm::deleteSelectedDuplicates
+                            onClick = {
+                                vm.ask(
+                                    "Delete ${vm.dupSelected.size} duplicate file(s)?",
+                                    "They move to trash (or are deleted if trash is off). One copy of each file stays.",
+                                    "Delete"
+                                ) { vm.deleteSelectedDuplicates() }
+                            }
                         ) {
                             Icon(Icons.Default.Delete, contentDescription = "Move selected to trash")
                         }

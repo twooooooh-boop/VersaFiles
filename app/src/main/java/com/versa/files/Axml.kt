@@ -4,7 +4,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Decodes Android binary XML (AndroidManifest.xml inside an APK, res/layout/*.xml, ...) to readable text. */
+/** Decodes Android binary XML (the manifest inside an APK, layout files and similar) to readable text. */
 object Axml {
     fun isAxml(b: ByteArray): Boolean =
         b.size >= 8 && (b[0].toInt() and 0xFF) == 0x03 && b[1].toInt() == 0 &&

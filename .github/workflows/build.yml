@@ -35,6 +35,28 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon 2>&1 | tee build.log
 
+      - name: Show errors in the run summary
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "## Build errors"
+            echo '```'
+            grep -E "^e: |What went wrong|Execution failed|Could not resolve|Could not find|error:|AAPT|Manifest merger|R8:|Duplicate class" build.log | head -60 | sed 's#file:///home/runner/work/[^/]*/[^/]*/##' || true
+            echo '```'
+            echo "## Last lines of the log"
+            echo '```'
+            tail -n 50 build.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+
       - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk VersaFiles-build-${{ github.run_number }}.apk
 

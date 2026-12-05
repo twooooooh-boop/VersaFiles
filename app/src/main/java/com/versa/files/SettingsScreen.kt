@@ -155,6 +155,13 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
         ) {
+            OutlinedButton(
+                onClick = { vm.openAssociations() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) { Text("Choose which app opens each file type") }
+
             SectionTitle("Appearance")
             LabelText("Theme")
             ChipRow(ThemeMode.entries.map { it.label }, s.themeMode.ordinal) { i ->
@@ -316,6 +323,11 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                 "When off, deleted items go straight to trash",
                 s.confirmDelete
             ) { v -> vm.updateSettings { it.copy(confirmDelete = v) } }
+            SwitchRow(
+                "Confirm important actions",
+                "Ask before clean-ups, restores, resets, replacing files and stopping operations",
+                s.confirmDangerous
+            ) { v -> vm.updateSettings { it.copy(confirmDangerous = v) } }
             LabelText("Text editor font size: ${s.editorFontSize} sp")
             Slider(
                 value = s.editorFontSize.toFloat(),
@@ -374,7 +386,9 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                if (entry.key == "(none)") "Files without extension" else ".${entry.key}",
+                                if (entry.key == "(none)") "Files without extension"
+                                else if (entry.key.startsWith("*")) OpenWith.categoryLabel(entry.key)
+                                else ".${entry.key}",
                                 style = MaterialTheme.typography.bodyLarge
                             )
                             Text(
@@ -387,7 +401,13 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     }
                 }
                 OutlinedButton(
-                    onClick = { vm.clearAllDefaults() },
+                    onClick = {
+                        vm.ask(
+                            "Clear all default apps?",
+                            "You will be asked which app to use again for every file type.",
+                            "Clear all"
+                        ) { vm.clearAllDefaults() }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -401,11 +421,19 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                 else "Deleted files are removed permanently",
                 s.trashEnabled
             ) { v ->
-                vm.updateSettings { it.copy(trashEnabled = v) }
-                vm.showMessage(
-                    if (v) "Trash turned on. Deleted files can be restored"
-                    else "Trash turned off. Deletes are permanent (Undo works for a few seconds)"
-                )
+                if (v) {
+                    vm.updateSettings { it.copy(trashEnabled = true) }
+                    vm.showMessage("Trash turned on. Deleted files can be restored")
+                } else {
+                    vm.ask(
+                        "Turn off trash?",
+                        "Deleted files will be removed permanently. You can still undo for a few seconds.",
+                        "Turn off"
+                    ) {
+                        vm.updateSettings { it.copy(trashEnabled = false) }
+                        vm.showMessage("Trash turned off. Deletes are permanent (Undo works for a few seconds)")
+                    }
+                }
             }
             LabelText("Empty trash automatically")
             val dayOptions = listOf(0, 7, 30, 60)
@@ -413,7 +441,19 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                 listOf("Never", "After 7 days", "After 30 days", "After 60 days"),
                 dayOptions.indexOf(s.trashAutoEmptyDays).coerceAtLeast(0),
                 enabled = s.trashEnabled
-            ) { i -> vm.updateSettings { it.copy(trashAutoEmptyDays = dayOptions[i]) } }
+            ) { i ->
+                val days = dayOptions[i]
+                val current = if (s.trashAutoEmptyDays == 0) Int.MAX_VALUE else s.trashAutoEmptyDays
+                if (days > 0 && days < current) {
+                    vm.ask(
+                        "Empty trash after $days days?",
+                        "Items in the trash that are older than $days days will be deleted automatically.",
+                        "Use $days days"
+                    ) { vm.updateSettings { it.copy(trashAutoEmptyDays = days) } }
+                } else {
+                    vm.updateSettings { it.copy(trashAutoEmptyDays = days) }
+                }
+            }
             OutlinedButton(
                 onClick = { vm.openTrash() },
                 modifier = Modifier
@@ -435,7 +475,13 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     .padding(horizontal = 16.dp, vertical = 4.dp)
             ) { Text("Clear thumbnail cache") }
             OutlinedButton(
-                onClick = vm::resetSettings,
+                onClick = {
+                    vm.ask(
+                        "Reset all settings?",
+                        "Every option goes back to its default. Your files are not touched.",
+                        "Reset"
+                    ) { vm.resetSettings() }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -443,7 +489,7 @@ fun SettingsScreen(vm: FileManagerViewModel) {
 
             SectionTitle("About")
             Text(
-                "VersaFiles 1.7",
+                "VersaFiles 1.8",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, bottom = 32.dp)

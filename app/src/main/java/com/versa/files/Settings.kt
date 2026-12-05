@@ -58,5 +58,6 @@ data class Settings(
     val conflictMode: Int = 0,
     val askOpenWith: Boolean = true,
     val editorMaxKb: Int = 200,
-    val thumbMask: Int = 31
+    val thumbMask: Int = 31,
+    val confirmDangerous: Boolean = true
 )

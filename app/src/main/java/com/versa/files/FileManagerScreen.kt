@@ -226,9 +226,26 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 onOpenWith = { active.openFileFlow(toItem(it), forceAsk = true) }
             )
         }
+        active.confirmRequest?.let { r ->
+            AlertDialog(
+                onDismissRequest = { active.answerConfirm(false) },
+                title = { Text(r.title) },
+                text = { Text(r.message) },
+                confirmButton = {
+                    TextButton(
+                        onClick = { active.answerConfirm(true) },
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = if (r.destructive) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.primary
+                        )
+                    ) { Text(r.confirmLabel) }
+                },
+                dismissButton = { TextButton(onClick = { active.answerConfirm(false) }) { Text("Cancel") } }
+            )
+        }
         active.busy?.let {
             BusyOverlay(it, active.taskProgress, active.taskDetail, active.taskCancellable) {
-                active.cancelTask()
+                active.requestCancelTask()
             }
         }
         SnackbarHost(

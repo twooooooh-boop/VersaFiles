@@ -224,7 +224,11 @@ fun AssociationDialog(
     onDismiss: () -> Unit
 ) {
     var selectedId by remember(editor) { mutableStateOf(editor.current) }
-    val title = if (editor.ext == "(none)") "Files without extension" else "Open .${editor.ext} files with"
+    val title = when {
+        editor.ext == "(none)" -> "Files without extension"
+        editor.ext.startsWith("*") -> OpenWith.categoryLabel(editor.ext) + " open with"
+        else -> "Open .${editor.ext} files with"
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },

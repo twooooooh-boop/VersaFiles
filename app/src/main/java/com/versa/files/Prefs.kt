@@ -104,7 +104,8 @@ class Prefs(context: Context) {
         conflictMode = sp.getInt("s_conflict", 0),
         askOpenWith = sp.getBoolean("s_askopen", true),
         editorMaxKb = sp.getInt("s_editormax", 200),
-        thumbMask = sp.getInt("s_thumbmask", 31)
+        thumbMask = sp.getInt("s_thumbmask", 31),
+        confirmDangerous = sp.getBoolean("s_confirmall", true)
     )
 
     fun saveSettings(s: Settings) {
@@ -134,6 +135,7 @@ class Prefs(context: Context) {
             .putBoolean("s_askopen", s.askOpenWith)
             .putInt("s_editormax", s.editorMaxKb)
             .putInt("s_thumbmask", s.thumbMask)
+            .putBoolean("s_confirmall", s.confirmDangerous)
             .apply()
     }
 }

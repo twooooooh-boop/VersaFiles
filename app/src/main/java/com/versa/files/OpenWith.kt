@@ -132,6 +132,39 @@ object OpenWith {
     private val webExts = setOf("html", "htm", "xhtml", "svg", "mht", "mhtml")
     private val dbExts = setOf("db", "sqlite", "sqlite3", "db3", "sqlitedb")
 
+    fun kindKey(kind: FileKind): String? = when (kind) {
+        FileKind.IMAGE -> "image"
+        FileKind.VIDEO -> "video"
+        FileKind.AUDIO -> "audio"
+        FileKind.PDF -> "pdf"
+        FileKind.TEXT -> "text"
+        FileKind.ARCHIVE -> "archive"
+        FileKind.APK -> "apk"
+        else -> null
+    }
+
+    fun categoryLabel(key: String): String = when (key) {
+        "*image" -> "All images"
+        "*video" -> "All videos"
+        "*audio" -> "All audio"
+        "*pdf" -> "All PDFs"
+        "*text" -> "Text, code and documents"
+        "*archive" -> "All archives"
+        "*apk" -> "Apps (APK)"
+        else -> key
+    }
+
+    fun categoryRepExt(key: String): String? = when (key) {
+        "*image" -> "jpg"
+        "*video" -> "mp4"
+        "*audio" -> "mp3"
+        "*pdf" -> "pdf"
+        "*text" -> "txt"
+        "*archive" -> "zip"
+        "*apk" -> "apk"
+        else -> null
+    }
+
     fun describe(id: String): String =
         if (id.startsWith("b:")) builtinLabels[id.removePrefix("b:")] ?: id
         else id.removePrefix("e:").substringBefore('/')

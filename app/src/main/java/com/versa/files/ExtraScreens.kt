@@ -171,7 +171,13 @@ fun CleanerScreen(vm: FileManagerViewModel) {
                             .weight(1f)
                     )
                     Button(
-                        onClick = { vm.cleanSelectedNow() },
+                        onClick = {
+                            vm.ask(
+                                "Clean ${vm.cleanSelected.size} item(s)?",
+                                "${formatSize(selectedSize, st.binaryUnits)} will move to trash (or be deleted if trash is off).",
+                                "Clean"
+                            ) { vm.cleanSelectedNow() }
+                        },
                         modifier = Modifier.padding(horizontal = 8.dp)
                     ) { Text("Clean") }
                 }
@@ -367,8 +373,17 @@ fun ShareScreen(vm: FileManagerViewModel) {
                             error = "Choose a port between 1024 and 65535"
                         } else {
                             val root = vm.shareTarget ?: Environment.getExternalStorageDirectory()
-                            error = ShareManager.start(root, portNum, pass, ShareManager.allowUploads)
-                            if (error == null) vm.showMessage("Sharing started")
+                            vm.ask(
+                                "Share this folder over Wi-Fi?",
+                                "Anyone on this Wi-Fi who knows the address and password can open " +
+                                    root.name.ifEmpty { "this folder" } +
+                                    (if (ShareManager.allowUploads) " and add files to it." else "."),
+                                "Start sharing",
+                                destructive = false
+                            ) {
+                                error = ShareManager.start(root, portNum, pass, ShareManager.allowUploads)
+                                if (error == null) vm.showMessage("Sharing started")
+                            }
                         }
                     }
                 },
@@ -402,6 +417,8 @@ fun ShareScreen(vm: FileManagerViewModel) {
     }
 }
 
+private val assocCategories = listOf("*image", "*video", "*audio", "*pdf", "*text", "*archive", "*apk")
+
 private val assocGroups = listOf(
     "Images" to listOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "svg"),
     "Video" to listOf("mp4", "mkv", "webm", "avi", "mov", "3gp"),
@@ -424,7 +441,9 @@ private fun AssocRow(ext: String, current: String?, onClick: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                if (ext == "(none)") "Files without extension" else ".$ext",
+                if (ext == "(none)") "Files without extension"
+                else if (ext.startsWith("*")) OpenWith.categoryLabel(ext)
+                else ".$ext",
                 style = MaterialTheme.typography.bodyLarge
             )
             Text(
@@ -457,7 +476,13 @@ fun AssociationsScreen(vm: FileManagerViewModel) {
                     }
                 },
                 actions = {
-                    TextButton(onClick = { vm.clearAllDefaults() }) { Text("Reset all") }
+                    TextButton(onClick = {
+                        vm.ask(
+                            "Reset all file associations?",
+                            "Every file type will ask which app to use again.",
+                            "Reset all"
+                        ) { vm.clearAllDefaults() }
+                    }) { Text("Reset all") }
                 }
             )
         }
@@ -510,6 +535,12 @@ fun AssociationsScreen(vm: FileManagerViewModel) {
                     }) { Text("Add") }
                 }
             }
+            if (q.isEmpty()) {
+                item(key = "t:cats") { SectionTitle("By category (covers every type in it)") }
+                items(assocCategories, key = { "cat:$it" }) { key ->
+                    AssocRow(key, defaults[key]) { vm.editAssociation(key) }
+                }
+            }
             assocGroups.forEach { (title, exts) ->
                 val shown = exts.filter { q.isEmpty() || it.contains(q) }
                 if (shown.isNotEmpty()) {
@@ -520,7 +551,7 @@ fun AssociationsScreen(vm: FileManagerViewModel) {
                 }
             }
             val known = assocGroups.flatMap { it.second }.toSet()
-            val others = defaults.keys.filter { it !in known && (q.isEmpty() || it.contains(q)) }.sorted()
+            val others = defaults.keys.filter { it !in known && !it.startsWith("*") && (q.isEmpty() || it.contains(q)) }.sorted()
             if (others.isNotEmpty()) {
                 item(key = "t:others") { SectionTitle("Your other types") }
                 items(others, key = { "o:$it" }) { ext ->
