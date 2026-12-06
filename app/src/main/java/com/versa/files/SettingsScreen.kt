@@ -245,9 +245,13 @@ fun SettingsScreen(vm: FileManagerViewModel) {
             }
 
             SectionTitle("File list")
-            LabelText("Default view")
+            LabelText("Folder view")
             ChipRow(listOf("List", "Grid"), vm.viewMode.ordinal) { i ->
                 vm.changeViewMode(ViewMode.entries[i])
+            }
+            LabelText("Category view (Images, Videos, Audio, ...)")
+            ChipRow(listOf("List", "Grid"), vm.catViewMode.ordinal) { i ->
+                vm.changeCatViewMode(ViewMode.entries[i])
             }
             LabelText("Sort by")
             ChipRow(SortBy.entries.map { it.label.replaceFirstChar { c -> c.uppercase() } }, vm.sortBy.ordinal) { i ->

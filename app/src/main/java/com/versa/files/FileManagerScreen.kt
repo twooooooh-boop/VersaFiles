@@ -626,7 +626,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                         if (inFolder || cat != null) {
                             IconButton(onClick = { vm.toggleView() }) {
                                 Icon(
-                                    if (vm.viewMode == ViewMode.LIST) Icons.Default.GridView
+                                    if (vm.activeViewMode == ViewMode.LIST) Icons.Default.GridView
                                     else Icons.AutoMirrored.Filled.ViewList,
                                     contentDescription = "Switch view"
                                 )
@@ -794,7 +794,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                 )
                             }
                         }
-                    } else if (vm.viewMode == ViewMode.LIST) {
+                    } else if (vm.activeViewMode == ViewMode.LIST) {
                         LazyColumn(Modifier.fillMaxSize()) {
                             items(vm.items, key = { it.path }) { item ->
                                 FileRow(

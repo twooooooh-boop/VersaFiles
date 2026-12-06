@@ -34,6 +34,12 @@ class Prefs(context: Context) {
             sp.edit().putBoolean("grid", value).apply()
         }
 
+    var catGridView: Boolean
+        get() = sp.getBoolean("grid_cat", true)
+        set(value) {
+            sp.edit().putBoolean("grid_cat", value).apply()
+        }
+
     var favorites: List<String>
         get() = (sp.getString("favs", "") ?: "").split("\n").filter { it.isNotBlank() }
         set(value) {

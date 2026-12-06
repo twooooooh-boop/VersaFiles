@@ -65,6 +65,10 @@ class FileManagerViewModel : ViewModel() {
     var showHidden by mutableStateOf(false)
         private set
     var viewMode by mutableStateOf(ViewMode.LIST)
+    var catViewMode by mutableStateOf(ViewMode.GRID)
+
+    /** Category screens (Images, Videos, ...) keep their own view mode, separate from normal folders. */
+    val activeViewMode: ViewMode get() = if (category != null) catViewMode else viewMode
         private set
     var busy by mutableStateOf<String?>(null)
         private set
@@ -246,6 +250,7 @@ class FileManagerViewModel : ViewModel() {
         ascending = p.ascending
         showHidden = p.showHidden
         viewMode = if (p.gridView) ViewMode.GRID else ViewMode.LIST
+        catViewMode = if (p.catGridView) ViewMode.GRID else ViewMode.LIST
         recentSearches = p.recentSearches
         if (!SharedState.loaded) {
             SharedState.loaded = true
@@ -625,7 +630,16 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun toggleView() {
-        changeViewMode(if (viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST)
+        if (category != null) {
+            changeCatViewMode(if (catViewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST)
+        } else {
+            changeViewMode(if (viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST)
+        }
+    }
+
+    fun changeCatViewMode(mode: ViewMode) {
+        catViewMode = mode
+        prefs?.catGridView = mode == ViewMode.GRID
     }
 
     fun changeViewMode(mode: ViewMode) {
