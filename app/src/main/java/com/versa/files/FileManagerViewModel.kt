@@ -297,7 +297,14 @@ class FileManagerViewModel : ViewModel() {
         rootPaths = paths.toSet()
     }
 
-    fun selectedFiles(): List<File> = items.filter { it.path in selected }.map { it.file }
+    fun selectedItems(): List<FileItem> =
+        (items + recent).distinctBy { it.path }.filter { it.path in selected }
+
+    fun selectedFiles(): List<File> = selectedItems().map { it.file }
+
+    /** What is on screen to select: the Recent row on Home, otherwise the folder list. */
+    fun selectableItems(): List<FileItem> =
+        if (currentDir == null && category == null && !searching) recent else items
 
     /** Shows a confirmation panel, then runs action. Skipped when confirmations are turned off in Settings. */
     fun ask(
@@ -502,11 +509,11 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun selectAll() {
-        selected = items.map { it.path }.toSet()
+        selected = selectableItems().map { it.path }.toSet()
     }
 
     fun invertSelection() {
-        selected = items.map { it.path }.filter { it !in selected }.toSet()
+        selected = selectableItems().map { it.path }.filter { it !in selected }.toSet()
     }
 
     fun clearSelection() {

@@ -469,7 +469,13 @@ fun SettingsScreen(vm: FileManagerViewModel) {
 
             SectionTitle("Maintenance")
             OutlinedButton(
-                onClick = vm::clearThumbCache,
+                onClick = {
+                    vm.ask(
+                        "Clear thumbnail cache?",
+                        "Thumbnails will be rebuilt as you browse, so folders may load a little slower at first. Your files are not touched.",
+                        "Clear"
+                    ) { vm.clearThumbCache() }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp)

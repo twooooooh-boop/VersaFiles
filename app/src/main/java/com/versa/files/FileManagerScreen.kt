@@ -323,9 +323,9 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
     var dialog by remember { mutableStateOf<UiDialog?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
-    val selectedFiles = remember(vm.selected, vm.items) { vm.selectedFiles() }
-    val selectedSize = remember(vm.selected, vm.items) {
-        vm.items.filter { it.path in vm.selected }.sumOf { it.size }
+    val selectedFiles = remember(vm.selected, vm.items, vm.recent) { vm.selectedFiles() }
+    val selectedSize = remember(vm.selected, vm.items, vm.recent) {
+        vm.selectedItems().sumOf { it.size }
     }
     val cat = vm.category
     val inFolder = vm.currentDir != null
@@ -712,7 +712,8 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
             val dir = vm.currentDir
             if (dir == null && cat == null) {
                 HomeContent(vm, roots) { item ->
-                    vm.openFileFlow(item, vm.recent)
+                    if (vm.selected.isNotEmpty()) vm.toggleSelect(item.path)
+                    else vm.openFileFlow(item, vm.recent)
                 }
             } else {
                 var pulling by remember { mutableStateOf(false) }
@@ -1354,7 +1355,7 @@ private fun ToolRow(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun HomeContent(
     vm: FileManagerViewModel,
@@ -1416,14 +1417,18 @@ private fun HomeContent(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(vm.recent, key = { it.path }) { item ->
+                        val isSel = item.path in vm.selected
                         Column(
                             Modifier
                                 .width(88.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable { onOpenRecent(item) },
+                                .combinedClickable(
+                                    onClick = { onOpenRecent(item) },
+                                    onLongClick = { vm.toggleSelect(item.path) }
+                                ),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            FileThumb(item, false, 88.dp)
+                            FileThumb(item, isSel, 88.dp)
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 item.name,
