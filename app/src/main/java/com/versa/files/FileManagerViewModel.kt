@@ -51,6 +51,7 @@ class FileManagerViewModel : ViewModel() {
     var currentDir by mutableStateOf<File?>(null)
         private set
     var category by mutableStateOf<Category?>(null)
+    var categoryDir by mutableStateOf<File?>(null)
         private set
     var items by mutableStateOf<List<FileItem>>(emptyList())
         private set
@@ -370,6 +371,7 @@ class FileManagerViewModel : ViewModel() {
         loadJob?.cancel()
         currentDir = dir
         category = null
+        categoryDir = null
         selected = emptySet()
         query = ""
         searching = false
@@ -393,6 +395,7 @@ class FileManagerViewModel : ViewModel() {
         loadJob?.cancel()
         currentDir = null
         category = c
+        categoryDir = null
         selected = emptySet()
         query = ""
         searching = false
@@ -400,6 +403,18 @@ class FileManagerViewModel : ViewModel() {
         searchEverywhere = false
         items = emptyList()
         refresh()
+    }
+
+    fun openCategoryFolder(dir: File?) {
+        categoryDir = dir
+        selected = emptySet()
+        items = emptyList()
+        refresh()
+    }
+
+    private fun categoryTargetDir(): File? {
+        val c = category ?: return null
+        return categoryDir ?: Categories.baseDir(c)
     }
 
     fun loadRecent() {
@@ -423,6 +438,7 @@ class FileManagerViewModel : ViewModel() {
     fun refresh() {
         val dir = currentDir
         val cat = category
+        val catDir = categoryDir
         if (dir == null && cat == null) {
             loadRecent()
             return
@@ -442,7 +458,10 @@ class FileManagerViewModel : ViewModel() {
             val searchOn = q.isNotBlank() || kinds.isNotEmpty()
             val result: List<FileItem> = withContext(Dispatchers.IO) {
                 if (cat != null) {
-                    if (ctx != null) Categories.query(ctx, cat, hidden) else emptyList()
+                    if (ctx == null) emptyList()
+                    else if (cat.byFolder && catDir == null) Categories.folders(ctx, cat, hidden)
+                    else if (cat.byFolder && catDir != null) Categories.inFolder(ctx, cat, catDir, hidden)
+                    else Categories.query(ctx, cat, hidden)
                 } else if (dir == null) {
                     emptyList()
                 } else if (!searchOn) {
@@ -461,6 +480,7 @@ class FileManagerViewModel : ViewModel() {
         when {
             selected.isNotEmpty() -> selected = emptySet()
             searching -> closeSearch()
+            category != null && categoryDir != null -> openCategoryFolder(null)
             category != null -> open(null)
             else -> {
                 val dir = currentDir ?: return
@@ -1123,12 +1143,13 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun newFolder(name: String) {
-        val dir = currentDir ?: return
+        val inCategory = currentDir == null
+        val dir = currentDir ?: categoryTargetDir() ?: return
         runTask("Creating…") {
             val target = File(dir, FileOps.cleanName(name))
             if (target.exists()) throw IllegalArgumentException("Name already exists")
             if (!target.mkdirs()) throw IllegalStateException("Could not create folder")
-            "Folder created"
+            if (inCategory) "Folder created in ${dir.name}" else "Folder created"
         }
     }
 

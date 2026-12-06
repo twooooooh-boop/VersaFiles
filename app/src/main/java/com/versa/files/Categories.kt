@@ -1,14 +1,15 @@
 package com.versa.files
 
 import android.content.Context
+import android.os.Environment
 import android.provider.MediaStore
 import java.io.File
 
-enum class Category(val label: String) {
-    IMAGES("Images"),
-    VIDEOS("Videos"),
-    AUDIO("Audio"),
-    DOCUMENTS("Documents"),
+enum class Category(val label: String, val byFolder: Boolean = false) {
+    IMAGES("Images", true),
+    VIDEOS("Videos", true),
+    AUDIO("Audio", true),
+    DOCUMENTS("Documents", true),
     APKS("APKs"),
     ARCHIVES("Archives")
 }
@@ -56,6 +57,53 @@ object Categories {
             }
         }
         return out
+    }
+
+    /** Standard folder where "New folder" creates things from a category's folder list. */
+    @Suppress("DEPRECATION")
+    fun baseDir(c: Category): File? = when (c) {
+        Category.IMAGES -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+        Category.VIDEOS -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
+        Category.AUDIO -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+        Category.DOCUMENTS -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+        else -> null
+    }
+
+    /** One entry per folder that holds files of this category, newest first, with a count and cover. */
+    fun folders(context: Context, c: Category, showHidden: Boolean): List<FileItem> {
+        val all = query(context, c, showHidden, 200000)
+        val groups = LinkedHashMap<String, MutableList<FileItem>>()
+        for (entry in all) {
+            val p = entry.file.parent ?: continue
+            groups.getOrPut(p) { ArrayList() }.add(entry)
+        }
+        val out = ArrayList<FileItem>()
+        for ((p, list) in groups) {
+            val newest = list.first()
+            out.add(toItem(File(p)).copy(modified = newest.modified, mediaCount = list.size, cover = newest))
+        }
+        // Empty folders in the standard folder, so a freshly created folder shows up
+        val base = baseDir(c)
+        val subs = base?.listFiles()
+        if (subs != null) {
+            for (d in subs) {
+                if (!d.isDirectory || d.absolutePath in groups) continue
+                if (!showHidden && d.name.startsWith(".")) continue
+                out.add(toItem(d).copy(mediaCount = 0))
+            }
+        }
+        return out
+    }
+
+    /** Sub-folders of dir, then the files of this category that sit directly in dir. */
+    fun inFolder(context: Context, c: Category, dir: File, showHidden: Boolean): List<FileItem> {
+        val path = dir.absolutePath
+        val subs = (dir.listFiles() ?: emptyArray<File>())
+            .filter { it.isDirectory && (showHidden || !it.name.startsWith(".")) }
+            .sortedBy { it.name.lowercase() }
+            .map { toItem(it) }
+        val files = query(context, c, showHidden, 200000).filter { it.file.parent == path }
+        return subs + files
     }
 
     @Suppress("DEPRECATION")

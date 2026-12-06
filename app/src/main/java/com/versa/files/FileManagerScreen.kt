@@ -330,7 +330,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
     val cat = vm.category
     val inFolder = vm.currentDir != null
     val atHome = !inFolder && cat == null
-    val showPath = cat != null || vm.searchActive
+    val showPath = (cat != null && !cat.byFolder) || vm.searchActive
     val settings = vm.settings
 
     LaunchedEffect(Unit) { vm.setRoots(roots.map { it.dir.absolutePath }) }
@@ -342,7 +342,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
 
     val dirNow = vm.currentDir
     val title = when {
-        cat != null -> cat.label
+        cat != null -> vm.categoryDir?.name ?: cat.label
         dirNow == null -> "VersaFiles"
         else -> roots.firstOrNull { it.dir.absolutePath == dirNow.absolutePath }?.name
             ?: dirNow.name.ifEmpty { "/" }
@@ -351,6 +351,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
     val onItemClick: (FileItem) -> Unit = { item ->
         when {
             vm.selected.isNotEmpty() -> vm.toggleSelect(item.path)
+            item.isDir && cat != null && cat.byFolder -> vm.openCategoryFolder(item.file)
             item.isDir -> vm.open(item.file)
             item.nameKey.endsWith(".vfenc") -> dialog = UiDialog.Decrypt(item.file)
             else -> vm.openFileFlow(item)
@@ -602,6 +603,23 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                     else Icons.AutoMirrored.Filled.ViewList,
                                     contentDescription = "Switch view"
                                 )
+                            }
+                        }
+                        if (cat != null && cat.byFolder) {
+                            Box {
+                                IconButton(onClick = { menuOpen = true }) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = "Menu")
+                                }
+                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("New folder") },
+                                        leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
+                                        onClick = {
+                                            menuOpen = false
+                                            dialog = UiDialog.NewFolder
+                                        }
+                                    )
+                                }
                             }
                         }
                         if (inFolder) {
@@ -1523,10 +1541,11 @@ private fun FileRow(
         else -> 44.dp
     }
     val count by produceState<Int?>(
-        if (item.isDir) Counts.peek(item) else null,
-        item.path, item.modified
+        if (item.mediaCount >= 0) item.mediaCount else if (item.isDir) Counts.peek(item) else null,
+        item.path, item.modified, item.mediaCount
     ) {
-        if (item.isDir && value == null) value = Counts.count(item)
+        if (item.mediaCount >= 0) value = item.mediaCount
+        else if (item.isDir && value == null) value = Counts.count(item)
     }
     val sub = remember(item, count, st.showSizes, st.showDates, st.binaryUnits, st.dateStyle) {
         val parts = ArrayList<String>(2)
@@ -1548,7 +1567,7 @@ private fun FileRow(
             .padding(horizontal = 16.dp, vertical = vpad),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FileThumb(item, selected, thumb)
+        FileThumb(item.cover ?: item, selected, thumb)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -1600,10 +1619,10 @@ private fun FileCell(
             .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        FileThumb(item, selected, thumb)
+        FileThumb(item.cover ?: item, selected, thumb)
         Spacer(Modifier.height(4.dp))
         Text(
-            item.name,
+            if (item.mediaCount >= 0) "${item.name} (${item.mediaCount})" else item.name,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
