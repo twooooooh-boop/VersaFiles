@@ -165,19 +165,9 @@ object Categories {
             if (slash < 0) files.add(entry)
             else below.getOrPut(rest.substring(0, slash)) { ArrayList() }.add(entry)
         }
+        // Folders that hold this category are listed once, on the category's folder list,
+        // so in here only empty folders show up (a freshly created folder stays visible).
         val subs = ArrayList<FileItem>()
-        for ((name, list) in below) {
-            val newest = list.first()
-            subs.add(
-                toItem(File(dir, name)).copy(
-                    modified = newest.modified,
-                    mediaCount = list.size,
-                    cover = newest,
-                    badge = badgeKind(c)
-                )
-            )
-        }
-        // Empty folders stay visible so a freshly created folder shows up
         val children = dir.listFiles()
         if (children != null) {
             for (d in children) {

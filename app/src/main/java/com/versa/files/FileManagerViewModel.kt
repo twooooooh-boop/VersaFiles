@@ -52,6 +52,7 @@ class FileManagerViewModel : ViewModel() {
         private set
     var category by mutableStateOf<Category?>(null)
     var categoryDir by mutableStateOf<File?>(null)
+    private var catTrail: List<File> = emptyList()
         private set
     var items by mutableStateOf<List<FileItem>>(emptyList())
         private set
@@ -382,6 +383,7 @@ class FileManagerViewModel : ViewModel() {
         currentDir = dir
         category = null
         categoryDir = null
+        catTrail = emptyList()
         selected = emptySet()
         query = ""
         searching = false
@@ -406,6 +408,7 @@ class FileManagerViewModel : ViewModel() {
         currentDir = null
         category = c
         categoryDir = null
+        catTrail = emptyList()
         selected = emptySet()
         query = ""
         searching = false
@@ -416,7 +419,17 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun openCategoryFolder(dir: File?) {
+        catTrail = if (dir == null) emptyList() else catTrail + dir
         categoryDir = dir
+        selected = emptySet()
+        items = emptyList()
+        refresh()
+    }
+
+    /** Back inside a category folder goes up one step, not straight to the category list. */
+    private fun categoryUp() {
+        catTrail = catTrail.dropLast(1)
+        categoryDir = catTrail.lastOrNull()
         selected = emptySet()
         items = emptyList()
         refresh()
@@ -525,7 +538,7 @@ class FileManagerViewModel : ViewModel() {
         when {
             selected.isNotEmpty() -> selected = emptySet()
             searching -> closeSearch()
-            category != null && categoryDir != null -> openCategoryFolder(null)
+            category != null && categoryDir != null -> categoryUp()
             category != null -> open(null)
             else -> {
                 val dir = currentDir ?: return
