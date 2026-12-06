@@ -111,6 +111,10 @@ class FileManagerViewModel : ViewModel() {
         private set
     var recent by mutableStateOf<List<FileItem>>(emptyList())
     var categoryStats by mutableStateOf<Map<Category, Pair<Long, Int>>>(emptyMap())
+    var categoryLoading by mutableStateOf<Set<Category>>(emptySet())
+    private val statsAcc = java.util.concurrent.ConcurrentHashMap<Category, Pair<Long, Int>>()
+    private var statsGen = 0
+    private var statsJob: Job? = null
         private set
     var dupGroups by mutableStateOf<List<DupGroup>>(emptyList())
         private set
@@ -352,11 +356,16 @@ class FileManagerViewModel : ViewModel() {
 
     fun resetSettings() {
         val p = prefs
+        val old = settings
         val s = Settings(palette = p?.defaultPalette() ?: 0)
         settings = s
         p?.saveSettings(s)
         refresh()
-        showMessage("Settings reset to defaults")
+        showMessage("Settings reset to defaults", "Undo") {
+            settings = old
+            p?.saveSettings(old)
+            refresh()
+        }
     }
 
     fun clearThumbCache() {
@@ -421,18 +430,34 @@ class FileManagerViewModel : ViewModel() {
     private fun loadCategoryStats() {
         val ctx = appContext ?: return
         val hidden = showHidden
-        launchSafe {
-            val stats = withContext(Dispatchers.IO) {
-                val out = HashMap<Category, Pair<Long, Int>>()
-                for (c in Category.entries) {
+        statsJob?.cancel()
+        val gen = ++statsGen
+        categoryLoading = Category.entries.toSet()
+        statsJob = launchSafe {
+            for (c in Category.entries) {
+                launch(Dispatchers.IO) {
                     try {
-                        out[c] = Categories.stats(ctx, c, hidden)
+                        val r = Categories.stats(ctx, c, hidden, { !isActive }) { s, n ->
+                            synchronized(statsAcc) {
+                                if (gen == statsGen) {
+                                    statsAcc[c] = s to n
+                                    categoryStats = HashMap(statsAcc)
+                                }
+                            }
+                        }
+                        synchronized(statsAcc) {
+                            if (gen == statsGen) {
+                                statsAcc[c] = r
+                                categoryStats = HashMap(statsAcc)
+                            }
+                        }
                     } catch (e: Throwable) {
                     }
+                    synchronized(statsAcc) {
+                        if (gen == statsGen) categoryLoading = categoryLoading - c
+                    }
                 }
-                out
             }
-            categoryStats = stats
         }
     }
 
@@ -640,16 +665,24 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun clearDefault(key: String) {
-        val map = SharedState.defaults - key
+        val old = SharedState.defaults
+        val map = old - key
         SharedState.defaults = map
         prefs?.openDefaults = map
-        showMessage("Default cleared. You will be asked next time")
+        showMessage("Default cleared. You will be asked next time", "Undo") {
+            SharedState.defaults = old
+            prefs?.openDefaults = old
+        }
     }
 
     fun clearAllDefaults() {
+        val old = SharedState.defaults
         SharedState.defaults = emptyMap()
         prefs?.openDefaults = emptyMap()
-        showMessage("All default apps cleared")
+        showMessage("All default apps cleared", "Undo") {
+            SharedState.defaults = old
+            prefs?.openDefaults = old
+        }
     }
 
     private fun launchTarget(t: OpenTarget, item: FileItem, pool: List<FileItem>) {
@@ -810,8 +843,15 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun clearRecentSearches() {
+        val old = recentSearches
         recentSearches = emptyList()
         prefs?.recentSearches = emptyList()
+        if (old.isNotEmpty()) {
+            showMessage("Recent searches cleared", "Undo") {
+                recentSearches = old
+                prefs?.recentSearches = old
+            }
+        }
     }
 
     private fun restartSearch(delayMs: Long) {

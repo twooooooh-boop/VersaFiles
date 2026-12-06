@@ -49,7 +49,13 @@ object Categories {
 
     /** Total size and number of files in a category. */
     @Suppress("DEPRECATION")
-    fun stats(context: Context, c: Category, showHidden: Boolean): Pair<Long, Int> {
+    fun stats(
+        context: Context,
+        c: Category,
+        showHidden: Boolean,
+        cancelled: () -> Boolean = { false },
+        onProgress: (Long, Int) -> Unit = { _, _ -> }
+    ): Pair<Long, Int> {
         val uri = MediaStore.Files.getContentUri("external")
         val data = MediaStore.Files.FileColumns.DATA
         val sizeCol = MediaStore.Files.FileColumns.SIZE
@@ -61,12 +67,16 @@ object Categories {
         cursor.use {
             val di = it.getColumnIndexOrThrow(data)
             val si = it.getColumnIndexOrThrow(sizeCol)
+            var rows = 0
             while (it.moveToNext()) {
+                if (cancelled()) break
                 val path = it.getString(di) ?: continue
                 if (!showHidden && isHiddenPath(path)) continue
                 if (!File(path).isFile) continue
                 total += it.getLong(si)
                 count++
+                rows++
+                if (rows % 100 == 0) onProgress(total, count)
             }
         }
         return total to count
@@ -134,6 +144,7 @@ object Categories {
         if (subs != null) {
             for (d in subs) {
                 if (!d.isDirectory || d.absolutePath in groups) continue
+                if (!d.list().isNullOrEmpty()) continue
                 if (!showHidden && d.name.startsWith(".")) continue
                 out.add(toItem(d).copy(mediaCount = 0, badge = badgeKind(c)))
             }
@@ -143,13 +154,40 @@ object Categories {
 
     /** Sub-folders of dir, then the files of this category that sit directly in dir. */
     fun inFolder(context: Context, c: Category, dir: File, showHidden: Boolean): List<FileItem> {
-        val path = dir.absolutePath
-        val subs = (dir.listFiles() ?: emptyArray<File>())
-            .filter { it.isDirectory && (showHidden || !it.name.startsWith(".")) }
-            .sortedBy { it.name.lowercase() }
-            .map { toItem(it) }
-        val files = query(context, c, showHidden, 200000).filter { it.file.parent == path }
-        return subs + files
+        val prefix = dir.absolutePath + "/"
+        val files = ArrayList<FileItem>()
+        val below = LinkedHashMap<String, MutableList<FileItem>>()
+        for (entry in query(context, c, showHidden, 200000)) {
+            val p = entry.path
+            if (!p.startsWith(prefix)) continue
+            val rest = p.substring(prefix.length)
+            val slash = rest.indexOf('/')
+            if (slash < 0) files.add(entry)
+            else below.getOrPut(rest.substring(0, slash)) { ArrayList() }.add(entry)
+        }
+        val subs = ArrayList<FileItem>()
+        for ((name, list) in below) {
+            val newest = list.first()
+            subs.add(
+                toItem(File(dir, name)).copy(
+                    modified = newest.modified,
+                    mediaCount = list.size,
+                    cover = newest,
+                    badge = badgeKind(c)
+                )
+            )
+        }
+        // Empty folders stay visible so a freshly created folder shows up
+        val children = dir.listFiles()
+        if (children != null) {
+            for (d in children) {
+                if (!d.isDirectory || d.name in below) continue
+                if (!showHidden && d.name.startsWith(".")) continue
+                if (!d.list().isNullOrEmpty()) continue
+                subs.add(toItem(d).copy(mediaCount = 0, badge = badgeKind(c)))
+            }
+        }
+        return subs.sortedBy { it.nameKey } + files
     }
 
     @Suppress("DEPRECATION")

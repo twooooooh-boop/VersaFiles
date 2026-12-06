@@ -1352,6 +1352,7 @@ private fun SearchPill(onClick: () -> Unit) {
 @Composable
 private fun CategoryGrid(
     stats: Map<Category, Pair<Long, Int>>,
+    loading: Set<Category>,
     binary: Boolean,
     onOpen: (Category) -> Unit
 ) {
@@ -1383,12 +1384,31 @@ private fun CategoryGrid(
                         Spacer(Modifier.height(4.dp))
                         Text(c.label, style = MaterialTheme.typography.labelMedium)
                         val s = stats[c]
-                        if (s != null) {
-                            FitText(
-                                "${formatSize(s.first, binary)} (${s.second})",
-                                MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        val busy = c in loading
+                        if (s != null || busy) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (busy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(10.dp),
+                                        strokeWidth = 1.5.dp
+                                    )
+                                }
+                                if (s != null) {
+                                    if (busy) Spacer(Modifier.width(4.dp))
+                                    FitText(
+                                        "${formatSize(s.first, binary)} (${s.second})",
+                                        MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1500,7 +1520,14 @@ private fun HomeContent(
         }
         if (st.showCategories) {
             item { SectionTitle("Categories") }
-            item { CategoryGrid(stats = vm.categoryStats, binary = st.binaryUnits, onOpen = { vm.openCategory(it) }) }
+            item {
+                CategoryGrid(
+                    stats = vm.categoryStats,
+                    loading = vm.categoryLoading,
+                    binary = st.binaryUnits,
+                    onOpen = { vm.openCategory(it) }
+                )
+            }
         }
         if (vm.favorites.isNotEmpty()) {
             item { SectionTitle("Favorites") }
