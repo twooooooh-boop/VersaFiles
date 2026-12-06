@@ -99,10 +99,10 @@ object Archiver {
     }
 
     /** Extracts any supported archive (zip, 7z, rar, tar.*, iso, cab, ...) into destDir. */
-    fun extract(archive: File, destDir: File, p: TaskProgress? = null) {
+    fun extract(archive: File, destDir: File, p: TaskProgress? = null, keepBoth: Boolean = false) {
         val session = ArchiveSession(archive)
         session.load()
-        session.extract(null, "", destDir, p)
+        session.extract(null, "", destDir, p, keepBoth)
     }
 
     fun safeTarget(destDir: File, name: String): File {

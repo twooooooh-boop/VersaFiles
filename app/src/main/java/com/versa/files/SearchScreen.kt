@@ -2,7 +2,9 @@ package com.versa.files
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +49,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -66,11 +70,14 @@ private val searchKindGroups = listOf(
     "Folders" to setOf(FileKind.FOLDER)
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SearchResultRow(
     item: FileItem,
     query: String,
+    selected: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onShowInFolder: () -> Unit
 ) {
     val st = LocalSettings.current
@@ -93,11 +100,12 @@ private fun SearchResultRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FileThumb(item, false, 44.dp)
+        FileThumb(item, selected, 44.dp)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -127,172 +135,174 @@ private fun SearchResultRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+/** Top bar of the search page. The page itself lives inside the normal file screen so selection works. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SearchScreen(vm: FileManagerViewModel) {
-    val context = LocalContext.current
+fun SearchTopBar(vm: FileManagerViewModel) {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    val hasSd = remember { storageRoots(context).size > 1 }
-    BackHandler { vm.closePage() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-
-    Scaffold(
-        topBar = {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { vm.closePage() }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+    LaunchedEffect(Unit) { if (vm.gQuery.isBlank()) focus.requestFocus() }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = { vm.closePage() }) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        }
+        TextField(
+            value = vm.gQuery,
+            onValueChange = { vm.setSearchQuery(it) },
+            singleLine = true,
+            placeholder = { Text("Search files and folders") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = {
+                if (vm.gQuery.isNotEmpty()) {
+                    IconButton(onClick = { vm.setSearchQuery("") }) {
+                        Icon(Icons.Default.Close, contentDescription = "Clear")
+                    }
                 }
-                TextField(
-                    value = vm.gQuery,
-                    onValueChange = { vm.setSearchQuery(it) },
-                    singleLine = true,
-                    placeholder = { Text("Search files and folders") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (vm.gQuery.isNotEmpty()) {
-                            IconButton(onClick = { vm.setSearchQuery("") }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear")
-                            }
-                        }
-                    },
-                    shape = RoundedCornerShape(28.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        focusManager.clearFocus()
-                        vm.rememberSearch()
-                    }),
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)
-                        .focusRequester(focus)
+            },
+            shape = RoundedCornerShape(28.dp),
+            colors = TextFieldDefaults.colors(
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = {
+                focusManager.clearFocus()
+                vm.rememberSearch()
+            }),
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+                .focusRequester(focus)
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SearchBody(vm: FileManagerViewModel) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val hasSd = remember { storageRoots(context).size > 1 }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (vm.gFolder != null) {
+                FilterChip(
+                    selected = vm.gScope == 3,
+                    onClick = { vm.setSearchScope(3) },
+                    label = { Text("This folder") }
+                )
+            }
+            FilterChip(
+                selected = vm.gScope == 0,
+                onClick = { vm.setSearchScope(0) },
+                label = { Text("Whole device") }
+            )
+            FilterChip(
+                selected = vm.gScope == 1,
+                onClick = { vm.setSearchScope(1) },
+                label = { Text("Internal") }
+            )
+            if (hasSd) {
+                FilterChip(
+                    selected = vm.gScope == 2,
+                    onClick = { vm.setSearchScope(2) },
+                    label = { Text("SD card") }
                 )
             }
         }
-    ) { padding ->
-        Column(
+        Row(
             Modifier
-                .padding(padding)
-                .fillMaxSize()
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (vm.gFolder != null) {
-                    FilterChip(
-                        selected = vm.gScope == 3,
-                        onClick = { vm.setSearchScope(3) },
-                        label = { Text("This folder") }
-                    )
-                }
+            searchKindGroups.forEach { (label, kinds) ->
                 FilterChip(
-                    selected = vm.gScope == 0,
-                    onClick = { vm.setSearchScope(0) },
-                    label = { Text("Whole device") }
+                    selected = kinds.all { it in vm.gKinds },
+                    onClick = { vm.toggleSearchKind(kinds) },
+                    label = { Text(label) }
                 )
-                FilterChip(
-                    selected = vm.gScope == 1,
-                    onClick = { vm.setSearchScope(1) },
-                    label = { Text("Internal") }
-                )
-                if (hasSd) {
-                    FilterChip(
-                        selected = vm.gScope == 2,
-                        onClick = { vm.setSearchScope(2) },
-                        label = { Text("SD card") }
-                    )
-                }
             }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                searchKindGroups.forEach { (label, kinds) ->
-                    FilterChip(
-                        selected = kinds.all { it in vm.gKinds },
-                        onClick = { vm.toggleSearchKind(kinds) },
-                        label = { Text(label) }
-                    )
-                }
-            }
+        }
 
-            val idle = vm.gQuery.isBlank() && vm.gKinds.isEmpty()
-            if (vm.gRunning) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-            if (idle) {
-                if (vm.recentSearches.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            "Type to search your whole device.\nPick a type to browse files of that kind.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(32.dp)
-                        )
-                    }
-                } else {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 8.dp, top = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Recent searches",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = { vm.clearRecentSearches() }) { Text("Clear") }
-                    }
-                    LazyColumn(Modifier.fillMaxSize()) {
-                        items(vm.recentSearches) { q ->
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clickable { vm.setSearchQuery(q) }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.History, contentDescription = null)
-                                Spacer(Modifier.width(16.dp))
-                                Text(q, style = MaterialTheme.typography.bodyLarge)
-                            }
+        val idle = vm.gQuery.isBlank() && vm.gKinds.isEmpty()
+        if (vm.gRunning) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        if (idle) {
+            if (vm.recentSearches.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        "Type to search your whole device.\nPick a type to browse files of that kind.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(32.dp)
+                    )
+                }
+            } else {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 8.dp, top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Recent searches",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { vm.clearRecentSearches() }) { Text("Clear") }
+                }
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(vm.recentSearches) { q ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { vm.setSearchQuery(q) }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.History, contentDescription = null)
+                            Spacer(Modifier.width(16.dp))
+                            Text(q, style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                 }
-            } else {
-                val count = vm.gResults.size
-                Text(
-                    if (vm.gRunning) "Searching… ${vm.gScanned} items checked  ·  $count found"
-                    else if (count == 0) "No results"
-                    else "$count result" + (if (count == 1) "" else "s"),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(vm.gResults, key = { it.path }) { item ->
-                        SearchResultRow(
-                            item = item,
-                            query = vm.gQuery,
-                            onClick = {
+            }
+        } else {
+            val count = vm.gResults.size
+            Text(
+                if (vm.gRunning) "Searching\u2026 ${vm.gScanned} items checked  \u00b7  $count found"
+                else if (count == 0) "No results"
+                else "$count result" + (if (count == 1) "" else "s"),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(vm.gResults, key = { it.path }) { item ->
+                    SearchResultRow(
+                        item = item,
+                        query = vm.gQuery,
+                        selected = item.path in vm.selected,
+                        onClick = {
+                            if (vm.selected.isNotEmpty()) {
+                                vm.toggleSelect(item.path)
+                            } else {
                                 vm.rememberSearch()
                                 if (item.isDir) {
                                     vm.closePage()
@@ -300,12 +310,16 @@ fun SearchScreen(vm: FileManagerViewModel) {
                                 } else {
                                     vm.openFileFlow(item, vm.gResults)
                                 }
-                            },
-                            onShowInFolder = { vm.showInFolder(item.file) }
-                        )
-                    }
-                    item { Spacer(Modifier.height(24.dp)) }
+                            }
+                        },
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            vm.toggleSelect(item.path)
+                        },
+                        onShowInFolder = { vm.showInFolder(item.file) }
+                    )
                 }
+                item { Spacer(Modifier.height(24.dp)) }
             }
         }
     }

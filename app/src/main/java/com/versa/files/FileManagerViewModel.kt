@@ -117,6 +117,8 @@ class FileManagerViewModel : ViewModel() {
     var recent by mutableStateOf<List<FileItem>>(emptyList())
     var categoryStats by mutableStateOf<Map<Category, Pair<Long, Int>>>(emptyMap())
     var categoryLoading by mutableStateOf<Set<Category>>(emptySet())
+    var taskHidden by mutableStateOf(false)
+    var focusPath by mutableStateOf<String?>(null)
     private val statsAcc = java.util.concurrent.ConcurrentHashMap<Category, Pair<Long, Int>>()
     private var statsGen = 0
     private var statsJob: Job? = null
@@ -310,13 +312,14 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun selectedItems(): List<FileItem> =
-        (items + recent).distinctBy { it.path }.filter { it.path in selected }
+        (items + recent + gResults).distinctBy { it.path }.filter { it.path in selected }
 
     fun selectedFiles(): List<File> = selectedItems().map { it.file }
 
     /** What is on screen to select: the Recent row on Home, otherwise the folder list. */
     fun selectableItems(): List<FileItem> =
-        if (currentDir == null && category == null && !searching) recent else items
+        if (page == Page.SEARCH) gResults
+        else if (currentDir == null && category == null && !searching) recent else items
 
     /** Shows a confirmation panel, then runs action. Skipped when confirmations are turned off in Settings. */
     fun ask(
@@ -556,6 +559,13 @@ class FileManagerViewModel : ViewModel() {
         val parent = file.parentFile ?: return
         closePage()
         open(parent)
+        // The list scrolls to this file and highlights it for a few seconds
+        val path = file.absolutePath
+        focusPath = path
+        launchSafe {
+            delay(4000)
+            if (focusPath == path) focusPath = null
+        }
     }
 
     // ---------- search / selection / view ----------
@@ -1003,14 +1013,16 @@ class FileManagerViewModel : ViewModel() {
     ) {
         launchSafe {
             busy = label
+            taskHidden = false
             currentProgress = progress
             undoAction = null
             taskProgress = null
             taskDetail = ""
             taskCancellable = progress != null
-            val poller = if (progress != null) {
-                launch {
-                    while (isActive) {
+            val poller = launch {
+                var tick = 0
+                while (isActive) {
+                    if (progress != null) {
                         val total = progress.total
                         taskProgress = if (total > 0) {
                             (progress.done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
@@ -1018,11 +1030,15 @@ class FileManagerViewModel : ViewModel() {
                             null
                         }
                         taskDetail = progress.current
-                        delay(100)
                     }
+                    if (taskHidden && tick % 5 == 0) {
+                        appContext?.let {
+                            TaskNotifier.update(it, label, taskProgress, taskDetail, taskCancellable)
+                        }
+                    }
+                    tick++
+                    delay(100)
                 }
-            } else {
-                null
             }
             val result = withContext(Dispatchers.IO) { runCatching { work() } }
             poller?.cancel()
@@ -1035,6 +1051,10 @@ class FileManagerViewModel : ViewModel() {
                 err is CancellationException -> "Cancelled"
                 else -> "Error: ${err.message ?: err.javaClass.simpleName}"
             }
+            if (taskHidden) {
+                taskHidden = false
+                appContext?.let { TaskNotifier.finish(it, text) }
+            }
             val undo = undoAction
             undoAction = null
             if (err == null && undo != null) {
@@ -1044,6 +1064,7 @@ class FileManagerViewModel : ViewModel() {
             }
             refresh()
             if (page == Page.TRASH) loadTrash()
+            if (page == Page.SEARCH) restartSearch(0L)
         }
     }
 
@@ -1266,20 +1287,41 @@ class FileManagerViewModel : ViewModel() {
         }
     }
 
-    fun extract(file: File) {
-        val dir = currentDir ?: file.parentFile ?: return
+    /**
+     * intoFolder = true: extract into a new folder named after the archive.
+     * intoFolder = false: extract straight into destDir (or the current folder); files that
+     * already exist are kept and the new ones get a number.
+     */
+    fun extract(file: File, intoFolder: Boolean = true, destDir: File? = null) {
+        val dir = destDir ?: currentDir ?: file.parentFile ?: return
         selected = emptySet()
         val p = TaskProgress()
         runTask("Extracting…", progress = p) {
-            val dest = FileOps.uniqueFile(dir, file.nameWithoutExtension)
-            try {
-                Archiver.extract(file, dest, p)
-            } catch (e: Throwable) {
-                dest.deleteRecursively()
-                throw e
+            if (intoFolder) {
+                val dest = FileOps.uniqueFile(dir, file.nameWithoutExtension)
+                try {
+                    Archiver.extract(file, dest, p)
+                } catch (e: Throwable) {
+                    dest.deleteRecursively()
+                    throw e
+                }
+                "Extracted to ${dest.name}"
+            } else {
+                dir.mkdirs()
+                Archiver.extract(file, dir, p, keepBoth = true)
+                "Extracted to ${dir.name}"
             }
-            "Extracted to ${dest.name}"
         }
+    }
+
+    /** Hides the progress card; a notification keeps showing the progress. */
+    fun hideTask() {
+        val ctx = appContext ?: return
+        val label = busy ?: return
+        taskHidden = true
+        TaskNotifier.cancelHook = { requestCancelTask() }
+        TaskNotifier.start(ctx, label)
+        TaskNotifier.update(ctx, label, taskProgress, taskDetail, taskCancellable)
     }
 
     // ---------- encryption ----------

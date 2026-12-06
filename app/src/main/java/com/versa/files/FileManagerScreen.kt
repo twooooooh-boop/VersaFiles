@@ -76,6 +76,7 @@ private sealed interface UiDialog {
     data object GoTo : UiDialog
     data class Compress(val files: List<File>) : UiDialog
     data class Info(val file: File) : UiDialog
+    data class ExtractTo(val file: File) : UiDialog
 }
 
 private data class Quick(val name: String, val dir: File, val icon: ImageVector)
@@ -152,7 +153,7 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
             Page.SHARE -> ShareScreen(active)
             Page.ARCHIVE -> ArchiveScreen(active)
             Page.ASSOCIATIONS -> AssociationsScreen(active)
-            Page.SEARCH -> SearchScreen(active)
+            Page.SEARCH -> {}
             Page.SETTINGS -> SettingsScreen(active)
             Page.FILES -> {}
         }
@@ -243,9 +244,26 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 dismissButton = { TextButton(onClick = { active.answerConfirm(false) }) { Text("Cancel") } }
             )
         }
+        val notifPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+        ) { }
         active.busy?.let {
-            BusyOverlay(it, active.taskProgress, active.taskDetail, active.taskCancellable) {
-                active.requestCancelTask()
+            if (!active.taskHidden) {
+                BusyOverlay(
+                    it, active.taskProgress, active.taskDetail, active.taskCancellable,
+                    onHide = {
+                        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                            androidx.core.content.ContextCompat.checkSelfPermission(
+                                context, android.Manifest.permission.POST_NOTIFICATIONS
+                            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                        ) {
+                            notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        active.hideTask()
+                    }
+                ) {
+                    active.requestCancelTask()
+                }
             }
         }
         SnackbarHost(
@@ -350,8 +368,8 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
     var dialog by remember { mutableStateOf<UiDialog?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
-    val selectedFiles = remember(vm.selected, vm.items, vm.recent) { vm.selectedFiles() }
-    val selectedSize = remember(vm.selected, vm.items, vm.recent) {
+    val selectedFiles = remember(vm.selected, vm.items, vm.recent, vm.gResults) { vm.selectedFiles() }
+    val selectedSize = remember(vm.selected, vm.items, vm.recent, vm.gResults) {
         vm.selectedItems().sumOf { it.size }
     }
     val cat = vm.category
@@ -366,6 +384,8 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
     ) {
         vm.back()
     }
+    // Declared after the one above so it wins: leaves the search page when nothing is selected
+    BackHandler(enabled = vm.page == Page.SEARCH && vm.selected.isEmpty()) { vm.closePage() }
 
     val dirNow = vm.currentDir
     val title = when {
@@ -444,7 +464,23 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                         leadingIcon = { Icon(Icons.Default.Unarchive, contentDescription = null) },
                                         onClick = {
                                             moreOpen = false
-                                            vm.extract(single)
+                                            vm.extract(single, intoFolder = false)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Extract to \u201c${single.nameWithoutExtension}\u201d") },
+                                        leadingIcon = { Icon(Icons.Default.Unarchive, contentDescription = null) },
+                                        onClick = {
+                                            moreOpen = false
+                                            vm.extract(single, intoFolder = true)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Extract to\u2026") },
+                                        leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
+                                        onClick = {
+                                            moreOpen = false
+                                            dialog = UiDialog.ExtractTo(single)
                                         }
                                     )
                                 }
@@ -561,6 +597,16 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                             dialog = UiDialog.Rename(single)
                                         }
                                     )
+                                    if (vm.page == Page.SEARCH && single != null) {
+                                        DropdownMenuItem(
+                                            text = { Text("Show in folder") },
+                                            leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
+                                            onClick = {
+                                                moreOpen = false
+                                                vm.showInFolder(single)
+                                            }
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Properties") },
                                         leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
@@ -574,6 +620,8 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                         }
                     }
                 )
+            } else if (vm.page == Page.SEARCH) {
+                SearchTopBar(vm)
             } else {
                 TopAppBar(
                     title = {
@@ -755,7 +803,9 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                 .fillMaxSize()
         ) {
             val dir = vm.currentDir
-            if (dir == null && cat == null) {
+            if (vm.page == Page.SEARCH) {
+                SearchBody(vm)
+            } else if (dir == null && cat == null) {
                 HomeContent(vm, roots) { item ->
                     if (vm.selected.isNotEmpty()) vm.toggleSelect(item.path)
                     else vm.openFileFlow(item, vm.recent)
@@ -795,11 +845,20 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                             }
                         }
                     } else if (vm.activeViewMode == ViewMode.LIST) {
-                        LazyColumn(Modifier.fillMaxSize()) {
+                        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                        val focusTarget = vm.focusPath
+                        LaunchedEffect(focusTarget, vm.items.size, vm.loading) {
+                            if (focusTarget != null) {
+                                val idx = vm.items.indexOfFirst { it.path == focusTarget }
+                                if (idx >= 0) listState.animateScrollToItem((idx - 2).coerceAtLeast(0))
+                            }
+                        }
+                        LazyColumn(Modifier.fillMaxSize(), state = listState) {
                             items(vm.items, key = { it.path }) { item ->
                                 FileRow(
                                     item = item,
                                     selected = item.path in vm.selected,
+                                    highlighted = item.path == vm.focusPath,
                                     showPath = showPath,
                                     onClick = { onItemClick(item) },
                                     onLongClick = {
@@ -815,8 +874,17 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                             2 -> 136.dp
                             else -> 108.dp
                         }
+                        val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+                        val focusTarget = vm.focusPath
+                        LaunchedEffect(focusTarget, vm.items.size, vm.loading) {
+                            if (focusTarget != null) {
+                                val idx = vm.items.indexOfFirst { it.path == focusTarget }
+                                if (idx >= 0) gridState.animateScrollToItem((idx - 3).coerceAtLeast(0))
+                            }
+                        }
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(cell),
+                            state = gridState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(8.dp)
                         ) {
@@ -824,6 +892,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                 FileCell(
                                     item = item,
                                     selected = item.path in vm.selected,
+                                    highlighted = item.path == vm.focusPath,
                                     onClick = { onItemClick(item) },
                                     onLongClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -952,6 +1021,17 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
             onDismiss = { dialog = null }
         )
         is UiDialog.Info -> InfoDialog(d.file, settings, onCopied = { vm.showMessage("Copied") }) { dialog = null }
+        is UiDialog.ExtractTo -> FolderPickerDialog(
+            start = vm.currentDir ?: d.file.parentFile ?: roots.first().dir,
+            roots = roots,
+            title = "Extract \u201c${d.file.name}\u201d to",
+            confirmLabel = "Extract here",
+            onPick = { picked ->
+                dialog = null
+                vm.extract(d.file, intoFolder = false, destDir = picked)
+            },
+            onDismiss = { dialog = null }
+        )
     }
 }
 
@@ -1182,6 +1262,7 @@ private fun BusyOverlay(
     progress: Float?,
     detail: String,
     cancellable: Boolean,
+    onHide: () -> Unit,
     onCancel: () -> Unit
 ) {
     Box(
@@ -1220,9 +1301,12 @@ private fun BusyOverlay(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (cancellable) {
-                    Spacer(Modifier.height(12.dp))
-                    TextButton(onClick = onCancel) { Text("Cancel") }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onHide) { Text("Hide") }
+                    if (cancellable) {
+                        TextButton(onClick = onCancel) { Text("Cancel") }
+                    }
                 }
             }
         }
@@ -1593,7 +1677,8 @@ private fun FileRow(
     selected: Boolean,
     showPath: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    highlighted: Boolean = false
 ) {
     val st = LocalSettings.current
     val vpad = when (st.density) {
@@ -1624,7 +1709,9 @@ private fun FileRow(
         if (st.showDates) parts.add(formatDate(item.modified, st.dateStyle))
         parts.joinToString("  ·  ")
     }
-    val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer
+    else if (highlighted) MaterialTheme.colorScheme.tertiaryContainer
+    else Color.Transparent
     Row(
         Modifier
             .fillMaxWidth()
@@ -1671,7 +1758,8 @@ private fun FileCell(
     item: FileItem,
     selected: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    highlighted: Boolean = false
 ) {
     val st = LocalSettings.current
     val thumb = when (st.thumbSize) {
@@ -1679,7 +1767,9 @@ private fun FileCell(
         2 -> 112.dp
         else -> 88.dp
     }
-    val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer
+    else if (highlighted) MaterialTheme.colorScheme.tertiaryContainer
+    else Color.Transparent
     Column(
         Modifier
             .clip(RoundedCornerShape(12.dp))

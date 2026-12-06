@@ -171,8 +171,17 @@ class ArchiveSession(private val archive: File) {
      * Extracts the selected entries (or everything when selected is null) into dest.
      * basePrefix is removed from the start of each path so a selected file lands directly in dest.
      */
-    fun extract(selected: Set<String>?, basePrefix: String, dest: File, p: TaskProgress?) {
+    fun extract(
+        selected: Set<String>?,
+        basePrefix: String,
+        dest: File,
+        p: TaskProgress?,
+        keepBoth: Boolean = false
+    ) {
         dest.mkdirs()
+        // With keepBoth, a file that already exists is never overwritten: the new one gets "name (1)".
+        fun place(t: File, isDir: Boolean): File =
+            if (keepBoth && !isDir && t.exists()) FileOps.uniqueFile(t.parentFile ?: dest, t.name) else t
         fun wanted(path: String): Boolean =
             selected == null || selected.any { path == it || path.startsWith("$it/") }
 
@@ -187,7 +196,7 @@ class ArchiveSession(private val archive: File) {
                     p?.check()
                     val rel = r.path.removePrefix(basePrefix)
                     if (rel.isEmpty()) continue
-                    val target = Archiver.safeTarget(dest, rel)
+                    val target = place(Archiver.safeTarget(dest, rel), r.isDir)
                     if (r.isDir) {
                         target.mkdirs()
                     } else {
@@ -214,7 +223,7 @@ class ArchiveSession(private val archive: File) {
             for (r in chosen) {
                 val rel = r.path.removePrefix(basePrefix)
                 if (rel.isEmpty()) continue
-                val target = Archiver.safeTarget(dest, rel)
+                val target = place(Archiver.safeTarget(dest, rel), r.isDir)
                 if (r.isDir) {
                     target.mkdirs()
                 } else {
