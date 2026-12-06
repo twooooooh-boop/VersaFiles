@@ -26,11 +26,10 @@ object Categories {
         path.split('/').any { part -> part.length > 1 && part.startsWith(".") }
 
     @Suppress("DEPRECATION")
-    fun query(context: Context, c: Category, showHidden: Boolean, limit: Int = 3000): List<FileItem> {
-        val uri = MediaStore.Files.getContentUri("external")
+    private fun selectionFor(c: Category): Pair<String, Array<String>> {
         val data = MediaStore.Files.FileColumns.DATA
         val mediaType = MediaStore.Files.FileColumns.MEDIA_TYPE
-        val (selection, args) = when (c) {
+        return when (c) {
             Category.IMAGES -> "$mediaType=?" to arrayOf(MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString())
             Category.VIDEOS -> "$mediaType=?" to arrayOf(MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString())
             Category.AUDIO -> "$mediaType=?" to arrayOf(MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO.toString())
@@ -38,6 +37,46 @@ object Categories {
             Category.APKS -> likeAny(data, listOf("apk"))
             Category.ARCHIVES -> likeAny(data, archiveExts)
         }
+    }
+
+    private fun badgeKind(c: Category): FileKind? = when (c) {
+        Category.IMAGES -> FileKind.IMAGE
+        Category.VIDEOS -> FileKind.VIDEO
+        Category.AUDIO -> FileKind.AUDIO
+        Category.DOCUMENTS -> FileKind.TEXT
+        else -> null
+    }
+
+    /** Total size and number of files in a category. */
+    @Suppress("DEPRECATION")
+    fun stats(context: Context, c: Category, showHidden: Boolean): Pair<Long, Int> {
+        val uri = MediaStore.Files.getContentUri("external")
+        val data = MediaStore.Files.FileColumns.DATA
+        val sizeCol = MediaStore.Files.FileColumns.SIZE
+        val (selection, args) = selectionFor(c)
+        var total = 0L
+        var count = 0
+        val cursor = context.contentResolver.query(uri, arrayOf(data, sizeCol), selection, args, null)
+            ?: return 0L to 0
+        cursor.use {
+            val di = it.getColumnIndexOrThrow(data)
+            val si = it.getColumnIndexOrThrow(sizeCol)
+            while (it.moveToNext()) {
+                val path = it.getString(di) ?: continue
+                if (!showHidden && isHiddenPath(path)) continue
+                if (!File(path).isFile) continue
+                total += it.getLong(si)
+                count++
+            }
+        }
+        return total to count
+    }
+
+    @Suppress("DEPRECATION")
+    fun query(context: Context, c: Category, showHidden: Boolean, limit: Int = 3000): List<FileItem> {
+        val uri = MediaStore.Files.getContentUri("external")
+        val data = MediaStore.Files.FileColumns.DATA
+        val (selection, args) = selectionFor(c)
         val out = ArrayList<FileItem>()
         val cursor = context.contentResolver.query(
             uri,
@@ -80,7 +119,14 @@ object Categories {
         val out = ArrayList<FileItem>()
         for ((p, list) in groups) {
             val newest = list.first()
-            out.add(toItem(File(p)).copy(modified = newest.modified, mediaCount = list.size, cover = newest))
+            out.add(
+                toItem(File(p)).copy(
+                    modified = newest.modified,
+                    mediaCount = list.size,
+                    cover = newest,
+                    badge = badgeKind(c)
+                )
+            )
         }
         // Empty folders in the standard folder, so a freshly created folder shows up
         val base = baseDir(c)
@@ -89,7 +135,7 @@ object Categories {
             for (d in subs) {
                 if (!d.isDirectory || d.absolutePath in groups) continue
                 if (!showHidden && d.name.startsWith(".")) continue
-                out.add(toItem(d).copy(mediaCount = 0))
+                out.add(toItem(d).copy(mediaCount = 0, badge = badgeKind(c)))
             }
         }
         return out

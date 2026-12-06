@@ -258,6 +258,33 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
     }
 }
 
+/** Single-line text that shrinks to fit its width instead of wrapping or getting cut off. */
+@Composable
+private fun FitText(
+    text: String,
+    style: androidx.compose.ui.text.TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified
+) {
+    val v = style.fontSize.value
+    val start = if (v.isNaN()) 20f else v
+    val size = remember(text, start) { mutableStateOf(start) }
+    Text(
+        text,
+        style = style.copy(
+            fontSize = androidx.compose.ui.unit.TextUnit(size.value, androidx.compose.ui.unit.TextUnitType.Sp)
+        ),
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip,
+        modifier = modifier,
+        onTextLayout = { r ->
+            if (r.didOverflowWidth && size.value > 9f) size.value = size.value * 0.9f
+        }
+    )
+}
+
 private fun tabTitle(v: FileManagerViewModel): String {
     val d = v.currentDir
     val c = v.category
@@ -370,11 +397,11 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                 TopAppBar(
                     title = {
                         Column {
-                            Text("${vm.selected.size} selected")
+                            FitText("${vm.selected.size} selected", MaterialTheme.typography.titleLarge)
                             if (selectedSize > 0) {
-                                Text(
+                                FitText(
                                     formatSize(selectedSize, settings.binaryUnits),
-                                    style = MaterialTheme.typography.labelSmall
+                                    MaterialTheme.typography.labelSmall
                                 )
                             }
                         }
@@ -1323,7 +1350,11 @@ private fun SearchPill(onClick: () -> Unit) {
 }
 
 @Composable
-private fun CategoryGrid(onOpen: (Category) -> Unit) {
+private fun CategoryGrid(
+    stats: Map<Category, Pair<Long, Int>>,
+    binary: Boolean,
+    onOpen: (Category) -> Unit
+) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -1351,6 +1382,14 @@ private fun CategoryGrid(onOpen: (Category) -> Unit) {
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(c.label, style = MaterialTheme.typography.labelMedium)
+                        val s = stats[c]
+                        if (s != null) {
+                            FitText(
+                                "${formatSize(s.first, binary)} (${s.second})",
+                                MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -1461,7 +1500,7 @@ private fun HomeContent(
         }
         if (st.showCategories) {
             item { SectionTitle("Categories") }
-            item { CategoryGrid(onOpen = { vm.openCategory(it) }) }
+            item { CategoryGrid(stats = vm.categoryStats, binary = st.binaryUnits, onOpen = { vm.openCategory(it) }) }
         }
         if (vm.favorites.isNotEmpty()) {
             item { SectionTitle("Favorites") }
@@ -1567,7 +1606,10 @@ private fun FileRow(
             .padding(horizontal = 16.dp, vertical = vpad),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FileThumb(item.cover ?: item, selected, thumb)
+        FileThumb(
+            item.cover ?: item, selected, thumb,
+            folderFallback = item.badge != null, badgeKind = item.badge
+        )
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -1619,7 +1661,10 @@ private fun FileCell(
             .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        FileThumb(item.cover ?: item, selected, thumb)
+        FileThumb(
+            item.cover ?: item, selected, thumb,
+            folderFallback = item.badge != null, badgeKind = item.badge
+        )
         Spacer(Modifier.height(4.dp))
         Text(
             if (item.mediaCount >= 0) "${item.name} (${item.mediaCount})" else item.name,

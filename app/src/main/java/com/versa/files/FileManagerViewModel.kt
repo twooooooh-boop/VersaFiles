@@ -110,6 +110,7 @@ class FileManagerViewModel : ViewModel() {
     var scannedCount by mutableStateOf(0L)
         private set
     var recent by mutableStateOf<List<FileItem>>(emptyList())
+    var categoryStats by mutableStateOf<Map<Category, Pair<Long, Int>>>(emptyMap())
         private set
     var dupGroups by mutableStateOf<List<DupGroup>>(emptyList())
         private set
@@ -417,6 +418,24 @@ class FileManagerViewModel : ViewModel() {
         return categoryDir ?: Categories.baseDir(c)
     }
 
+    private fun loadCategoryStats() {
+        val ctx = appContext ?: return
+        val hidden = showHidden
+        launchSafe {
+            val stats = withContext(Dispatchers.IO) {
+                val out = HashMap<Category, Pair<Long, Int>>()
+                for (c in Category.entries) {
+                    try {
+                        out[c] = Categories.stats(ctx, c, hidden)
+                    } catch (e: Throwable) {
+                    }
+                }
+                out
+            }
+            categoryStats = stats
+        }
+    }
+
     fun loadRecent() {
         val ctx = appContext ?: return
         val hidden = showHidden
@@ -432,6 +451,7 @@ class FileManagerViewModel : ViewModel() {
             }
             recent = result.first
             trashCount = result.second
+            loadCategoryStats()
         }
     }
 

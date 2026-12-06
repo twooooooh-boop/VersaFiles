@@ -319,7 +319,14 @@ fun FileIcon(kind: FileKind, size: Dp = 40.dp) {
 }
 
 @Composable
-fun FileThumb(item: FileItem, selected: Boolean, size: Dp, modifier: Modifier = Modifier) {
+fun FileThumb(
+    item: FileItem,
+    selected: Boolean,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    folderFallback: Boolean = false,
+    badgeKind: FileKind? = null
+) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val st = LocalSettings.current
@@ -364,7 +371,19 @@ fun FileThumb(item: FileItem, selected: Boolean, size: Dp, modifier: Modifier = 
                 )
             }
         } else {
-            FileIcon(item.kind, size)
+            FileIcon(if (folderFallback) FileKind.FOLDER else item.kind, size)
+        }
+        if (badgeKind != null) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(size / 3f)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center
+            ) {
+                FileIcon(badgeKind, size / 4f)
+            }
         }
         if (selected) {
             Box(

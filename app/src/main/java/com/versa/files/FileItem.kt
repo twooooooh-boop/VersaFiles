@@ -25,7 +25,8 @@ data class FileItem(
     val modified: Long,
     val kind: FileKind,
     val mediaCount: Int = -1,
-    val cover: FileItem? = null
+    val cover: FileItem? = null,
+    val badge: FileKind? = null
 )
 
 /** Everything the archive viewer can open (zip based formats and real archives). */
