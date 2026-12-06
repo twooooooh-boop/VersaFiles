@@ -51,9 +51,10 @@ class FileManagerViewModel : ViewModel() {
     var currentDir by mutableStateOf<File?>(null)
         private set
     var category by mutableStateOf<Category?>(null)
-    var categoryDir by mutableStateOf<File?>(null)
-    private var catTrail: List<File> = emptyList()
         private set
+    var categoryDir by mutableStateOf<File?>(null)
+        private set
+    private var catTrail: List<File> = emptyList()
     var items by mutableStateOf<List<FileItem>>(emptyList())
         private set
     var selected by mutableStateOf<Set<String>>(emptySet())
@@ -65,11 +66,12 @@ class FileManagerViewModel : ViewModel() {
     var showHidden by mutableStateOf(false)
         private set
     var viewMode by mutableStateOf(ViewMode.LIST)
+        private set
     var catViewMode by mutableStateOf(ViewMode.GRID)
+        private set
 
     /** Category screens (Images, Videos, ...) keep their own view mode, separate from normal folders. */
     val activeViewMode: ViewMode get() = if (category != null) catViewMode else viewMode
-        private set
     var busy by mutableStateOf<String?>(null)
         private set
     var taskProgress by mutableStateOf<Float?>(null)
@@ -115,14 +117,18 @@ class FileManagerViewModel : ViewModel() {
     var scannedCount by mutableStateOf(0L)
         private set
     var recent by mutableStateOf<List<FileItem>>(emptyList())
+        private set
     var categoryStats by mutableStateOf<Map<Category, Pair<Long, Int>>>(emptyMap())
+        private set
     var categoryLoading by mutableStateOf<Set<Category>>(emptySet())
+        private set
     var taskHidden by mutableStateOf(false)
+        private set
     var focusPath by mutableStateOf<String?>(null)
+        private set
     private val statsAcc = java.util.concurrent.ConcurrentHashMap<Category, Pair<Long, Int>>()
     private var statsGen = 0
     private var statsJob: Job? = null
-        private set
     var dupGroups by mutableStateOf<List<DupGroup>>(emptyList())
         private set
     var dupScanning by mutableStateOf(false)
