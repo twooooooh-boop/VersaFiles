@@ -14,6 +14,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,7 @@ import java.io.File
 /** One shared ExoPlayer for video and audio. Audio keeps playing in the background through PlaybackService. */
 object MediaEngine {
     private var exo: ExoPlayer? = null
+    private var appCtx: Context? = null
     private val scope = CoroutineScope(Dispatchers.Main)
     private var sleepJob: Job? = null
     private var equalizerFx: Equalizer? = null
@@ -81,11 +83,28 @@ object MediaEngine {
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
             sessionId = audioSessionId
         }
+
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            if (!audioActive) return
+            val p = exo ?: return
+            appCtx?.let {
+                android.widget.Toast.makeText(it, "Can't play this file", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            if (p.hasNextMediaItem()) {
+                p.seekToNextMediaItem()
+                p.prepare()
+                p.play()
+            }
+        }
     }
 
     fun player(context: Context): ExoPlayer {
         exo?.let { return it }
-        val p = ExoPlayer.Builder(context.applicationContext)
+        appCtx = context.applicationContext
+        // Decoder fallback lets playback continue on phones whose preferred decoder fails
+        val renderers = DefaultRenderersFactory(context.applicationContext)
+            .setEnableDecoderFallback(true)
+        val p = ExoPlayer.Builder(context.applicationContext, renderers)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)

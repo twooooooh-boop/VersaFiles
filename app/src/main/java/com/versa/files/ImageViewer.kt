@@ -49,6 +49,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
@@ -378,7 +379,8 @@ fun ImageViewer(
     onClose: () -> Unit,
     onShare: (File) -> Unit,
     onDelete: (File) -> Unit,
-    onOpenWith: (File) -> Unit
+    onOpenWith: (File) -> Unit,
+    onEdit: (File) -> Unit
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -462,6 +464,11 @@ fun ImageViewer(
                         color = Color(0xCCFFFFFF),
                         style = MaterialTheme.typography.labelSmall
                     )
+                }
+                if (current != null && current.extension.lowercase() != "gif") {
+                    IconButton(onClick = { onEdit(current) }) {
+                        Icon(Icons.Default.Edit, contentDescription = "Edit", tint = Color.White)
+                    }
                 }
                 IconButton(onClick = { if (current != null) onShare(current) }) {
                     Icon(Icons.Default.Share, contentDescription = "Share", tint = Color.White)

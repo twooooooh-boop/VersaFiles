@@ -47,6 +47,21 @@ object Categories {
         else -> null
     }
 
+    /** Which category a file belongs to, or null when it fits none. */
+    fun categoryOf(f: File): Category? {
+        val ext = f.extension.lowercase()
+        val kind = kindOfExt(ext)
+        return when {
+            kind == FileKind.IMAGE -> Category.IMAGES
+            kind == FileKind.VIDEO -> Category.VIDEOS
+            kind == FileKind.AUDIO -> Category.AUDIO
+            ext == "apk" -> Category.APKS
+            ext in docExts -> Category.DOCUMENTS
+            ext in archiveExts -> Category.ARCHIVES
+            else -> null
+        }
+    }
+
     /** Total size and number of files in a category. */
     @Suppress("DEPRECATION")
     fun stats(
@@ -115,7 +130,7 @@ object Categories {
         Category.VIDEOS -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
         Category.AUDIO -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
         Category.DOCUMENTS -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
-        else -> null
+        Category.APKS, Category.ARCHIVES -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
     }
 
     /** One entry per folder that holds files of this category, newest first, with a count and cover. */

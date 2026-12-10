@@ -83,6 +83,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
@@ -150,6 +151,29 @@ private fun videoItem(f: File): MediaItem =
         .build()
 
 @Composable
+private fun SeekBar(position: androidx.compose.runtime.State<Long>, duration: Long, onSeek: (Long) -> Unit) {
+    var seeking by remember { mutableStateOf<Long?>(null) }
+    val pos = seeking ?: position.value
+    val max = maxOf(1f, duration.toFloat())
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(formatTime(pos), color = Color.White, style = MaterialTheme.typography.labelMedium)
+        Slider(
+            value = pos.toFloat().coerceIn(0f, max),
+            onValueChange = { seeking = it.toLong() },
+            onValueChangeFinished = {
+                seeking?.let(onSeek)
+                seeking = null
+            },
+            valueRange = 0f..max,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp)
+        )
+        Text(formatTime(duration), color = Color.White, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
 private fun TrackRow(label: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
@@ -176,7 +200,9 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
     var locked by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(true) }
-    var position by remember { mutableLongStateOf(0L) }
+    // Read only by the seek bar, so the rest of the screen is not redrawn on every tick
+    val posState = remember { mutableLongStateOf(0L) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
     var duration by remember { mutableLongStateOf(0L) }
     var currentIndex by remember { mutableIntStateOf(state.index) }
     var speed by remember { mutableFloatStateOf(1f) }
@@ -218,12 +244,16 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 buffering = playbackState == Player.STATE_BUFFERING
-                if (playbackState == Player.STATE_READY) duration = exo.duration.coerceAtLeast(0L)
+                if (playbackState == Player.STATE_READY) {
+                    duration = exo.duration.coerceAtLeast(0L)
+                    errorMsg = null
+                }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 currentIndex = exo.currentMediaItemIndex
                 duration = exo.duration.coerceAtLeast(0L)
+                errorMsg = null
             }
 
             override fun onTracksChanged(t: Tracks) {
@@ -231,16 +261,20 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                val f = state.files.getOrNull(exo.currentMediaItemIndex)
-                if (f != null) onFallback(f)
+                // Stay in the player and explain, instead of jumping to another app
+                errorMsg = error.errorCodeName
+                buffering = false
             }
         }
         exo.addListener(listener)
+        // Jumping by 10 s or dragging the bar lands on the nearest keyframe, which is much faster
+        exo.setSeekParameters(SeekParameters.CLOSEST_SYNC)
         view.keepScreenOn = true
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
         onDispose {
             savePosition()
             exo.removeListener(listener)
+            exo.setSeekParameters(SeekParameters.DEFAULT)
             exo.stop()
             exo.clearMediaItems()
             exo.setPlaybackSpeed(1f)
@@ -266,15 +300,19 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
         exo.playWhenReady = true
     }
 
-    LaunchedEffect(exo) {
-        var tick = 0
-        while (true) {
-            position = exo.currentPosition
+    // The position is only polled while the controls are on screen
+    LaunchedEffect(exo, controlsVisible) {
+        while (controlsVisible) {
+            posState.longValue = exo.currentPosition
             val d = exo.duration
-            if (d > 0L) duration = d
-            tick++
-            if (tick % 20 == 0 && exo.isPlaying) savePosition()
+            if (d > 0L && d != duration) duration = d
             delay(250)
+        }
+    }
+    LaunchedEffect(exo) {
+        while (true) {
+            delay(5000)
+            if (exo.isPlaying) savePosition()
         }
     }
 
@@ -425,8 +463,45 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
                 Text(it, color = Color.White, style = MaterialTheme.typography.titleMedium)
             }
         }
-        if (buffering) {
+        if (buffering && errorMsg == null) {
             CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+        }
+        errorMsg?.let { code ->
+            Column(
+                Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp)
+                    .background(Color(0xDD000000), RoundedCornerShape(16.dp))
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("Can't play this video", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    code,
+                    color = Color(0xCCFFFFFF),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 8.dp)
+                )
+                Row {
+                    TextButton(onClick = {
+                        errorMsg = null
+                        exo.prepare()
+                        exo.play()
+                    }) { Text("Retry") }
+                    if (state.files.size > 1) {
+                        TextButton(onClick = {
+                            errorMsg = null
+                            exo.seekToNextMediaItem()
+                            exo.prepare()
+                            exo.play()
+                        }) { Text("Skip") }
+                    }
+                    TextButton(onClick = {
+                        state.files.getOrNull(currentIndex)?.let { onFallback(it) }
+                    }) { Text("Open with\u2026") }
+                    TextButton(onClick = onClose) { Text("Close") }
+                }
+            }
         }
 
         AnimatedVisibility(
@@ -534,22 +609,7 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(formatTime(seekingPos ?: position), color = Color.White, style = MaterialTheme.typography.labelMedium)
-                        Slider(
-                            value = (seekingPos ?: position).toFloat(),
-                            onValueChange = { seekingPos = it.toLong() },
-                            onValueChangeFinished = {
-                                seekingPos?.let { exo.seekTo(it) }
-                                seekingPos = null
-                            },
-                            valueRange = 0f..maxOf(1f, duration.toFloat()),
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 8.dp)
-                        )
-                        Text(formatTime(duration), color = Color.White, style = MaterialTheme.typography.labelMedium)
-                    }
+                    SeekBar(posState, duration) { exo.seekTo(it) }
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

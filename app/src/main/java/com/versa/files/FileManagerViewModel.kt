@@ -98,6 +98,8 @@ class FileManagerViewModel : ViewModel() {
         private set
     var editing by mutableStateOf<File?>(null)
         private set
+    var editingImage by mutableStateOf<File?>(null)
+        private set
     var playing by mutableStateOf<ViewerState?>(null)
         private set
     var audioOpen by mutableStateOf(false)
@@ -956,6 +958,35 @@ class FileManagerViewModel : ViewModel() {
         viewer = null
     }
 
+    fun editImage(file: File) {
+        editingImage = file
+    }
+
+    fun closeImageEditor() {
+        editingImage = null
+    }
+
+    /** Called after the image editor saved. A new copy is added to the viewer; a replaced file is reloaded. */
+    fun imageSaved(out: File, replaced: Boolean) {
+        editingImage = null
+        val v = viewer
+        refresh()
+        loadRecent()
+        if (v != null) {
+            val files = if (replaced || out in v.files) v.files else {
+                val at = (v.index + 1).coerceAtMost(v.files.size)
+                v.files.toMutableList().also { it.add(at, out) }
+            }
+            val idx = files.indexOf(out).coerceAtLeast(0)
+            viewer = null
+            launchSafe {
+                delay(60)
+                viewer = ViewerState(files, idx)
+            }
+        }
+        showMessage(if (replaced) "Image replaced" else "Saved ${out.name}")
+    }
+
     fun closePlayer() {
         playing = null
     }
@@ -1006,6 +1037,43 @@ class FileManagerViewModel : ViewModel() {
     fun cancelClipboard() {
         clipboard = null
         showMessage("Cancelled")
+    }
+
+    /** Where Paste would put the files on this screen, or null when there is no place for them. */
+    fun pasteTarget(): File? {
+        currentDir?.let { return it }
+        val c = category ?: return null
+        return categoryDir ?: Categories.baseDir(c)
+    }
+
+    /** Null when the copied files fit this screen; otherwise the name of where they belong. */
+    fun pasteMismatch(): String? {
+        val cb = clipboard ?: return null
+        val c = category ?: return null
+        val wrong = cb.files.filter { it.isFile && Categories.categoryOf(it) != c }
+        if (wrong.isEmpty()) return null
+        return wrong.map { Categories.categoryOf(it)?.label ?: "a regular folder" }.distinct().joinToString(", ")
+    }
+
+    /** Tells Android's media index about new files so category lists show them straight away. */
+    private fun scanFiles(files: List<File>) {
+        val ctx = appContext ?: return
+        val paths = ArrayList<String>()
+        for (f in files) {
+            if (f.isDirectory) {
+                f.walkTopDown().filter { it.isFile }.take(5000).forEach { paths.add(it.absolutePath) }
+            } else {
+                paths.add(f.absolutePath)
+            }
+        }
+        if (paths.isEmpty()) return
+        try {
+            val latch = java.util.concurrent.CountDownLatch(paths.size)
+            android.media.MediaScannerConnection.scanFile(ctx, paths.toTypedArray(), null) { _, _ -> latch.countDown() }
+            latch.await(4, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: Throwable) {
+            // the lists still refresh on their own later
+        }
     }
 
     fun cancelTask() {
@@ -1178,7 +1246,16 @@ class FileManagerViewModel : ViewModel() {
 
     fun paste() {
         val cb = clipboard ?: return
-        val dir = currentDir ?: return
+        val dir = pasteTarget()
+        if (dir == null) {
+            showMessage("Open a folder or a category to paste here")
+            return
+        }
+        val wrong = pasteMismatch()
+        if (wrong != null) {
+            showMessage("This is supposed to be in $wrong")
+            return
+        }
         if (settings.conflictMode == 1) {
             val clash = cb.files.count {
                 File(dir, it.name).exists() && it.parentFile?.canonicalPath != dir.canonicalPath
@@ -1203,10 +1280,17 @@ class FileManagerViewModel : ViewModel() {
             p.total = cb.files.sumOf { FileOps.totalSize(it) }
             var done = 0
             var skipped = 0
+            val created = ArrayList<File>()
             cb.files.forEach {
                 val r = if (cb.move) FileOps.move(it, dir, p, mode) else FileOps.copy(it, dir, p, mode)
-                if (r == null) skipped++ else done++
+                if (r == null) {
+                    skipped++
+                } else {
+                    done++
+                    created.add(r)
+                }
             }
+            scanFiles(created)
             val verb = if (cb.move) "Moved" else "Copied"
             if (skipped > 0) "$verb $done item(s), skipped $skipped" else "$verb $done item(s)"
         }
@@ -1311,10 +1395,12 @@ class FileManagerViewModel : ViewModel() {
                     dest.deleteRecursively()
                     throw e
                 }
+                scanFiles(listOf(dest))
                 "Extracted to ${dest.name}"
             } else {
                 dir.mkdirs()
                 Archiver.extract(file, dir, p, keepBoth = true)
+                scanFiles(listOf(dir))
                 "Extracted to ${dir.name}"
             }
         }

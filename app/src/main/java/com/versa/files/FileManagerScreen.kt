@@ -48,6 +48,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -224,7 +225,15 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 onClose = { active.closeViewer() },
                 onShare = { shareFiles(context, listOf(it)) },
                 onDelete = { active.deleteFromViewer(it) },
-                onOpenWith = { active.openFileFlow(toItem(it), forceAsk = true) }
+                onOpenWith = { active.openFileFlow(toItem(it), forceAsk = true) },
+                onEdit = { active.editImage(it) }
+            )
+        }
+        active.editingImage?.let { f ->
+            ImageEditorScreen(
+                file = f,
+                onClose = { active.closeImageEditor() },
+                onSaved = { out -> active.imageSaved(out, out.absolutePath == f.absolutePath) }
             )
         }
         active.confirmRequest?.let { r ->
@@ -780,18 +789,34 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
         },
         bottomBar = {
             val cb = vm.clipboard
-            if (cb != null && vm.currentDir != null) {
+            if (cb != null && vm.page == Page.FILES) {
+                val target = vm.pasteTarget()
+                val faded = target == null || vm.pasteMismatch() != null
                 BottomAppBar {
-                    Text(
-                        "${cb.files.size} item(s) to ${if (cb.move) "move" else "copy"}",
-                        modifier = Modifier
+                    Column(
+                        Modifier
                             .padding(start = 16.dp)
                             .weight(1f)
-                    )
+                    ) {
+                        Text(
+                            "${cb.files.size} item(s) to ${if (cb.move) "move" else "copy"}",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            if (target != null) "Into ${target.name}" else "Open a folder or category to paste",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     TextButton(onClick = { vm.cancelClipboard() }) { Text("Cancel") }
                     Button(
                         onClick = { vm.paste() },
-                        modifier = Modifier.padding(horizontal = 8.dp)
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp)
+                            .alpha(if (faded) 0.4f else 1f)
                     ) { Text("Paste here") }
                 }
             }

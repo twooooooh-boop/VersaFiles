@@ -1,5 +1,6 @@
 package com.versa.files
 
+import android.app.PendingIntent
 import android.content.Intent
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -10,7 +11,17 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        session = MediaSession.Builder(this, MediaEngine.player(this)).build()
+        val builder = MediaSession.Builder(this, MediaEngine.player(this))
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+        if (launch != null) {
+            builder.setSessionActivity(
+                PendingIntent.getActivity(
+                    this, 0, launch,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+            )
+        }
+        session = builder.build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
