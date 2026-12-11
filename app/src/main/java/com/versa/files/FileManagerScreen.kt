@@ -884,6 +884,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                     item = item,
                                     selected = item.path in vm.selected,
                                     highlighted = item.path == vm.focusPath,
+                                    modifier = Modifier.animateItem(),
                                     showPath = showPath,
                                     onClick = { onItemClick(item) },
                                     onLongClick = {
@@ -918,6 +919,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                     item = item,
                                     selected = item.path in vm.selected,
                                     highlighted = item.path == vm.focusPath,
+                                    modifier = Modifier.animateItem(),
                                     onClick = { onItemClick(item) },
                                     onLongClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1556,7 +1558,22 @@ private fun HomeContent(
             Quick("Pictures", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), Icons.Default.Image),
             Quick("Movies", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), Icons.Default.Movie),
             Quick("Music", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), Icons.Default.MusicNote),
-            Quick("Documents", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), Icons.Default.Description)
+            Quick("Documents", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), Icons.Default.Description),
+            Quick(
+                "Screenshots",
+                File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Screenshots"),
+                Icons.Default.Image
+            ),
+            Quick(
+                "WhatsApp media",
+                File(Environment.getExternalStorageDirectory(), "Android/media/com.whatsapp/WhatsApp/Media"),
+                Icons.Default.Chat
+            ),
+            Quick(
+                "Telegram",
+                File(Environment.getExternalStorageDirectory(), "Android/media/org.telegram.messenger/Telegram"),
+                Icons.Default.Chat
+            )
         ).filter { it.dir.exists() }
     }
     val primaryPath = remember { Environment.getExternalStorageDirectory().absolutePath }
@@ -1591,7 +1608,11 @@ private fun HomeContent(
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    LinearProgressIndicator(progress = { used }, modifier = Modifier.fillMaxWidth())
+                    if (info.root.dir.absolutePath == primaryPath && vm.categoryStats.isNotEmpty()) {
+                        StorageBar(info, vm.categoryStats, st.binaryUnits)
+                    } else {
+                        LinearProgressIndicator(progress = { used }, modifier = Modifier.fillMaxWidth())
+                    }
                 }
             }
         }
@@ -1695,6 +1716,83 @@ private fun HomeContent(
     }
 }
 
+private fun categoryColor(c: Category): Color = when (c) {
+    Category.IMAGES -> Color(0xFF42A5F5)
+    Category.VIDEOS -> Color(0xFFEF5350)
+    Category.AUDIO -> Color(0xFFAB47BC)
+    Category.DOCUMENTS -> Color(0xFF26A69A)
+    Category.APKS -> Color(0xFF66BB6A)
+    Category.ARCHIVES -> Color(0xFFFFA726)
+}
+
+/** Storage usage split by file type, like the usage views in the best file managers. */
+@Composable
+private fun StorageBar(info: StorageInfo, stats: Map<Category, Pair<Long, Int>>, binary: Boolean) {
+    val used = (info.total - info.free).coerceAtLeast(0L)
+    val raw = Category.entries.mapNotNull { c -> stats[c]?.first?.takeIf { it > 0L }?.let { c to it } }
+    val rawSum = raw.sumOf { it.second }
+    // the media index covers every volume, so never let the parts exceed what is used here
+    val factor = if (rawSum > used && rawSum > 0L) used.toDouble() / rawSum.toDouble() else 1.0
+    val parts = raw.map { (c, b) -> c to (b * factor).toLong() }
+    val other = (used - parts.sumOf { it.second }).coerceAtLeast(0L)
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    val otherColor = MaterialTheme.colorScheme.outline
+    androidx.compose.foundation.Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(10.dp)
+            .clip(RoundedCornerShape(5.dp))
+    ) {
+        drawRect(track)
+        if (info.total > 0L) {
+            var x = 0f
+            for ((c, bytes) in parts) {
+                val seg = size.width * bytes.toFloat() / info.total.toFloat()
+                drawRect(
+                    categoryColor(c),
+                    androidx.compose.ui.geometry.Offset(x, 0f),
+                    androidx.compose.ui.geometry.Size(seg, size.height)
+                )
+                x += seg
+            }
+            val seg = size.width * other.toFloat() / info.total.toFloat()
+            drawRect(
+                otherColor,
+                androidx.compose.ui.geometry.Offset(x, 0f),
+                androidx.compose.ui.geometry.Size(seg, size.height)
+            )
+        }
+    }
+    Row(
+        Modifier
+            .horizontalScroll(rememberScrollState())
+            .padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        parts.forEach { (c, bytes) -> LegendDot(categoryColor(c), "${c.label} ${formatSize(bytes, binary)}") }
+        if (other > 0L) LegendDot(otherColor, "Other ${formatSize(other, binary)}")
+    }
+}
+
+@Composable
+private fun LegendDot(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FileRow(
@@ -1703,7 +1801,8 @@ private fun FileRow(
     showPath: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    highlighted: Boolean = false
+    highlighted: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     val st = LocalSettings.current
     val vpad = when (st.density) {
@@ -1738,7 +1837,7 @@ private fun FileRow(
     else if (highlighted) MaterialTheme.colorScheme.tertiaryContainer
     else Color.Transparent
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .background(bg)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -1784,7 +1883,8 @@ private fun FileCell(
     selected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    highlighted: Boolean = false
+    highlighted: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     val st = LocalSettings.current
     val thumb = when (st.thumbSize) {
@@ -1796,7 +1896,7 @@ private fun FileCell(
     else if (highlighted) MaterialTheme.colorScheme.tertiaryContainer
     else Color.Transparent
     Column(
-        Modifier
+        modifier
             .clip(RoundedCornerShape(12.dp))
             .background(bg)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)

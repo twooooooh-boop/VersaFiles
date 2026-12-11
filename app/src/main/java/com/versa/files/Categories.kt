@@ -133,6 +133,10 @@ object Categories {
         Category.APKS, Category.ARCHIVES -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
     }
 
+    /** Empty folders only show for a week, so old leftovers made by other apps do not clutter the lists. */
+    private fun isFreshEmptyFolder(d: File): Boolean =
+        d.list().isNullOrEmpty() && System.currentTimeMillis() - d.lastModified() < 7L * 24 * 3600 * 1000
+
     /** One entry per folder that holds files of this category, newest first, with a count and cover. */
     fun folders(context: Context, c: Category, showHidden: Boolean): List<FileItem> {
         val all = query(context, c, showHidden, 200000)
@@ -159,7 +163,7 @@ object Categories {
         if (subs != null) {
             for (d in subs) {
                 if (!d.isDirectory || d.absolutePath in groups) continue
-                if (!d.list().isNullOrEmpty()) continue
+                if (!isFreshEmptyFolder(d)) continue
                 if (!showHidden && d.name.startsWith(".")) continue
                 out.add(toItem(d).copy(mediaCount = 0, badge = badgeKind(c)))
             }
@@ -183,12 +187,14 @@ object Categories {
         // Folders that hold this category are listed once, on the category's folder list,
         // so in here only empty folders show up (a freshly created folder stays visible).
         val subs = ArrayList<FileItem>()
-        val children = dir.listFiles()
+        // The standard folder's empty sub-folders are already on the category's folder list
+        val atBase = dir.absolutePath == baseDir(c)?.absolutePath
+        val children = if (atBase) null else dir.listFiles()
         if (children != null) {
             for (d in children) {
                 if (!d.isDirectory || d.name in below) continue
                 if (!showHidden && d.name.startsWith(".")) continue
-                if (!d.list().isNullOrEmpty()) continue
+                if (!isFreshEmptyFolder(d)) continue
                 subs.add(toItem(d).copy(mediaCount = 0, badge = badgeKind(c)))
             }
         }
