@@ -1716,15 +1716,6 @@ private fun HomeContent(
     }
 }
 
-private fun categoryColor(c: Category): Color = when (c) {
-    Category.IMAGES -> Color(0xFF42A5F5)
-    Category.VIDEOS -> Color(0xFFEF5350)
-    Category.AUDIO -> Color(0xFFAB47BC)
-    Category.DOCUMENTS -> Color(0xFF26A69A)
-    Category.APKS -> Color(0xFF66BB6A)
-    Category.ARCHIVES -> Color(0xFFFFA726)
-}
-
 /** Storage usage split by file type, like the usage views in the best file managers. */
 @Composable
 private fun StorageBar(info: StorageInfo, stats: Map<Category, Pair<Long, Int>>, binary: Boolean) {
