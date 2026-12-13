@@ -1811,6 +1811,7 @@ private fun HomeContent(
     }
 }
 
+@Composable
 private fun QuickRow(
     q: Quick,
     stats: Pair<Long, Int>?,
