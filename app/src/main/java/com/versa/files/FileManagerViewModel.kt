@@ -93,6 +93,7 @@ class FileManagerViewModel : ViewModel() {
     var message by mutableStateOf<UiMessage?>(null)
         private set
     var page by mutableStateOf(Page.FILES)
+    private var returnToSettings = false
         private set
     var viewer by mutableStateOf<ViewerState?>(null)
         private set
@@ -837,6 +838,7 @@ class FileManagerViewModel : ViewModel() {
     // ---------- file associations ----------
 
     fun openAssociations() {
+        returnToSettings = page == Page.SETTINGS
         page = Page.ASSOCIATIONS
     }
 
@@ -1602,7 +1604,10 @@ class FileManagerViewModel : ViewModel() {
             closeArchive()
             return
         }
-        page = Page.FILES
+        // A page opened from Settings goes back to Settings first
+        val back = if (returnToSettings && page != Page.SETTINGS) Page.SETTINGS else Page.FILES
+        returnToSettings = false
+        page = back
         analyzerJob?.cancel()
         dupJob?.cancel()
         cleanJob?.cancel()
@@ -1619,6 +1624,7 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun openTrash() {
+        returnToSettings = page == Page.SETTINGS
         page = Page.TRASH
         loadTrash()
     }

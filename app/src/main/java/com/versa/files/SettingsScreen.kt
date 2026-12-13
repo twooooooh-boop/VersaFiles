@@ -318,14 +318,6 @@ fun SettingsScreen(vm: FileManagerViewModel) {
         ) {
             var query by remember { mutableStateOf("") }
             val entries = listOf(
-                SettingEntry("General", "Choose which app opens each file type") {
-            OutlinedButton(
-                onClick = { vm.openAssociations() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) { Text("Choose which app opens each file type") }
-                },
                 SettingEntry(
                     "Appearance",
                     "themes presets ready made look daylight midnight forest sunset blossom graphite violet deep sea dark light",
