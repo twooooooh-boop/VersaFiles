@@ -46,6 +46,14 @@ class Prefs(context: Context) {
             sp.edit().putString("favs", value.joinToString("\n")).apply()
         }
 
+    /** Quick access setup, one line per folder: "1|id" (shown) or "0|id" (hidden). null = defaults. */
+    var quickConfig: List<String>?
+        get() = sp.getString("quick_cfg", null)?.split("\n")?.filter { it.isNotBlank() }
+        set(value) {
+            if (value == null) sp.edit().remove("quick_cfg").apply()
+            else sp.edit().putString("quick_cfg", value.joinToString("\n")).apply()
+        }
+
     var recentSearches: List<String>
         get() = (sp.getString("recent_searches", "") ?: "").split("\n").filter { it.isNotBlank() }
         set(value) {

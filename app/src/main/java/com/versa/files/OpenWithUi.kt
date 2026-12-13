@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
@@ -72,12 +73,12 @@ private fun builtinIcon(id: String): ImageVector = when (id.removePrefix("b:")) 
 }
 
 @Composable
-private fun TargetIcon(t: OpenTarget) {
+internal fun TargetIcon(t: OpenTarget, size: Dp = 40.dp) {
     val context = LocalContext.current
     if (t.builtin) {
         Box(
             Modifier
-                .size(40.dp)
+                .size(size)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center
@@ -85,7 +86,8 @@ private fun TargetIcon(t: OpenTarget) {
             Icon(
                 builtinIcon(t.id),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(size * 0.6f)
             )
         }
     } else {
@@ -103,7 +105,7 @@ private fun TargetIcon(t: OpenTarget) {
                 }
             }
         }
-        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(size), contentAlignment = Alignment.Center) {
             val b = bmp
             if (b != null) {
                 val image = remember(b) { b.asImageBitmap() }
@@ -125,7 +127,8 @@ private fun TargetList(
     LazyColumn(Modifier.heightIn(max = 420.dp)) {
         items(targets, key = { it.id }) { t ->
             val isSel = t.id == selectedId
-            Row(
+            WithDivider(start = 64.dp) {
+Row(
                 Modifier
                     .fillMaxWidth()
                     .background(if (isSel) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
@@ -151,6 +154,7 @@ private fun TargetList(
                     }
                 }
             }
+}
         }
     }
 }

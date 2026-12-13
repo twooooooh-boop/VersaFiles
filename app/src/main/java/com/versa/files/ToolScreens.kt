@@ -138,7 +138,8 @@ fun TrashScreen(vm: FileManagerViewModel) {
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(vm.trashEntries, key = { it.folder.absolutePath }) { e ->
                         val item = remember(e.item) { toItem(e.item) }
-                        Row(
+                        WithDivider(start = 76.dp) {
+Row(
                             Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -179,6 +180,7 @@ fun TrashScreen(vm: FileManagerViewModel) {
                                 Icon(Icons.Default.DeleteForever, contentDescription = "Delete forever")
                             }
                         }
+}
                     }
                 }
             }
@@ -269,7 +271,8 @@ fun AnalyzerScreen(vm: FileManagerViewModel) {
                     items(result.byKind) { pair ->
                         val kind = pair.first
                         val size = pair.second
-                        Column(
+                        WithDivider(start = 16.dp) {
+Column(
                             Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -285,10 +288,12 @@ fun AnalyzerScreen(vm: FileManagerViewModel) {
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
+}
                     }
                     item { SectionTitle("Largest files (tap to show in folder)") }
                     items(result.largest, key = { it.path }) { f ->
-                        Row(
+                        WithDivider(start = 76.dp) {
+Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clickable { vm.showInFolder(f.file) }
@@ -314,6 +319,7 @@ fun AnalyzerScreen(vm: FileManagerViewModel) {
                             }
                             Text(formatSize(f.size, binary))
                         }
+}
                     }
                 }
             }
@@ -396,7 +402,8 @@ fun DuplicatesScreen(vm: FileManagerViewModel) {
                         }
                         items(g.files, key = { it.absolutePath }) { f ->
                             val item = remember(f) { toItem(f) }
-                            Row(
+                            WithDivider(start = 112.dp) {
+Row(
                                 Modifier
                                     .fillMaxWidth()
                                     .clickable { vm.toggleDup(f.absolutePath) }
@@ -425,6 +432,7 @@ fun DuplicatesScreen(vm: FileManagerViewModel) {
                                     )
                                 }
                             }
+}
                         }
                     }
                 }
@@ -467,7 +475,8 @@ private fun AppIcon(pkg: String, size: Dp = 44.dp) {
 
 @Composable
 private fun AppActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Row(
+    WithDivider(start = 40.dp) {
+Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
@@ -478,6 +487,7 @@ private fun AppActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, 
         Spacer(Modifier.width(16.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge)
     }
+}
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -540,7 +550,8 @@ fun AppsScreen(vm: FileManagerViewModel) {
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(filtered, key = { it.pkg }) { app ->
-                        Row(
+                        WithDivider(start = 76.dp) {
+Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clickable { chosen = app }
@@ -565,6 +576,7 @@ fun AppsScreen(vm: FileManagerViewModel) {
                                 )
                             }
                         }
+}
                     }
                 }
             }

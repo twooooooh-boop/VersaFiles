@@ -84,7 +84,8 @@ fun ArchiveScreen(vm: FileManagerViewModel) {
                         val isSel = e.path in vm.archiveSelected
                         val bg = if (isSel) MaterialTheme.colorScheme.secondaryContainer
                         else androidx.compose.ui.graphics.Color.Transparent
-                        Row(
+                        WithDivider(start = 68.dp) {
+Row(
                             Modifier
                                 .fillMaxWidth()
                                 .background(bg)
@@ -128,6 +129,7 @@ fun ArchiveScreen(vm: FileManagerViewModel) {
                                 )
                             }
                         }
+}
                     }
                 }
             }
@@ -231,7 +233,8 @@ fun CleanerScreen(vm: FileManagerViewModel) {
                         }
                         items(g.files, key = { "${g.title}:${it.file.absolutePath}" }) { jf ->
                             val path = jf.file.absolutePath
-                            Row(
+                            WithDivider(start = 56.dp) {
+Row(
                                 Modifier
                                     .fillMaxWidth()
                                     .clickable { vm.toggleClean(path) }
@@ -265,6 +268,7 @@ fun CleanerScreen(vm: FileManagerViewModel) {
                                     )
                                 }
                             }
+}
                         }
                     }
                 }
@@ -432,7 +436,8 @@ private val assocGroups = listOf(
 
 @Composable
 private fun AssocRow(ext: String, current: String?, onClick: () -> Unit) {
-    Row(
+    WithDivider(start = 16.dp) {
+Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
@@ -455,6 +460,7 @@ private fun AssocRow(ext: String, current: String?, onClick: () -> Unit) {
         }
         Icon(Icons.Default.ChevronRight, contentDescription = null)
     }
+}
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

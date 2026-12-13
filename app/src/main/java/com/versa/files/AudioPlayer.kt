@@ -454,7 +454,8 @@ fun AudioPlayerScreen(onClose: () -> Unit, onStop: () -> Unit) {
             LazyColumn(Modifier.padding(bottom = 24.dp)) {
                 itemsIndexed(MediaEngine.queue) { i, f ->
                     val current = i == MediaEngine.currentIndex
-                    Row(
+                    WithDivider(start = 56.dp) {
+Row(
                         Modifier
                             .fillMaxWidth()
                             .background(if (current) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
@@ -480,6 +481,7 @@ fun AudioPlayerScreen(onClose: () -> Unit, onStop: () -> Unit) {
                             else MaterialTheme.colorScheme.onSurface
                         )
                     }
+}
                 }
             }
         }

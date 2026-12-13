@@ -570,10 +570,12 @@ fun ImageViewer(
             } else {
                 LazyColumn(Modifier.padding(bottom = 24.dp)) {
                     itemsIndexed(i.rows) { _, row ->
-                        Column(Modifier.padding(horizontal = 24.dp, vertical = 6.dp)) {
+                        WithDivider(start = 24.dp) {
+Column(Modifier.padding(horizontal = 24.dp, vertical = 6.dp)) {
                             Text(row.first, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                             Text(row.second, style = MaterialTheme.typography.bodyMedium)
                         }
+}
                     }
                     if (i.lat != null && i.lon != null) {
                         item {

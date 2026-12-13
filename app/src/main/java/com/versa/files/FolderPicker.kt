@@ -77,7 +77,8 @@ fun FolderPickerDialog(
                 LazyColumn(Modifier.heightIn(max = 320.dp)) {
                     if (canGoUp) {
                         item {
-                            Row(
+                            WithDivider(start = 36.dp) {
+Row(
                                 Modifier
                                     .fillMaxWidth()
                                     .clickable { current = current.parentFile ?: current }
@@ -88,10 +89,12 @@ fun FolderPickerDialog(
                                 Spacer(Modifier.width(12.dp))
                                 Text("Up one level")
                             }
+}
                         }
                     }
                     items(dirs, key = { it.absolutePath }) { d ->
-                        Row(
+                        WithDivider(start = 36.dp) {
+Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clickable { current = d }
@@ -102,6 +105,7 @@ fun FolderPickerDialog(
                             Spacer(Modifier.width(12.dp))
                             Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+}
                     }
                     if (dirs.isEmpty()) {
                         item {

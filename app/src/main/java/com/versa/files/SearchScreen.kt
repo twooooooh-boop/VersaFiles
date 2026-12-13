@@ -269,7 +269,8 @@ fun SearchBody(vm: FileManagerViewModel) {
                 }
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(vm.recentSearches) { q ->
-                        Row(
+                        WithDivider(start = 56.dp) {
+Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clickable { vm.setSearchQuery(q) }
@@ -280,6 +281,7 @@ fun SearchBody(vm: FileManagerViewModel) {
                             Spacer(Modifier.width(16.dp))
                             Text(q, style = MaterialTheme.typography.bodyLarge)
                         }
+}
                     }
                 }
             }
@@ -295,7 +297,8 @@ fun SearchBody(vm: FileManagerViewModel) {
             )
             LazyColumn(Modifier.fillMaxSize()) {
                 items(vm.gResults, key = { it.path }) { item ->
-                    SearchResultRow(
+                    WithDivider(start = 76.dp) {
+SearchResultRow(
                         item = item,
                         query = vm.gQuery,
                         selected = item.path in vm.selected,
@@ -318,6 +321,7 @@ fun SearchBody(vm: FileManagerViewModel) {
                         },
                         onShowInFolder = { vm.showInFolder(item.file) }
                     )
+}
                 }
                 item { Spacer(Modifier.height(24.dp)) }
             }

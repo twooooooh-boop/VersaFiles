@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -80,7 +81,68 @@ private sealed interface UiDialog {
     data class ExtractTo(val file: File) : UiDialog
 }
 
-private data class Quick(val name: String, val dir: File, val icon: ImageVector)
+private data class Quick(val id: String, val name: String, val dir: File, val icon: ImageVector)
+
+private data class QuickEntry(val q: Quick, val on: Boolean)
+
+/** Folder sizes shown under each quick access entry; kept so they show instantly next time. */
+private val quickStats = mutableStateMapOf<String, Pair<Long, Int>>()
+
+private suspend fun folderStats(dir: File): Pair<Long, Int> = withContext(Dispatchers.IO) {
+    var size = 0L
+    var files = 0
+    var n = 0
+    for (f in dir.walkTopDown()) {
+        if ((n++ and 255) == 0) ensureActive()
+        if (f.isFile) {
+            size += f.length()
+            files++
+        }
+    }
+    size to files
+}
+
+private fun builtinQuick(): List<Quick> {
+    val pub = { d: String -> Environment.getExternalStoragePublicDirectory(d) }
+    val root = Environment.getExternalStorageDirectory()
+    return listOf(
+        Quick("downloads", "Downloads", pub(Environment.DIRECTORY_DOWNLOADS), Icons.Default.Download),
+        Quick("dcim", "Camera (DCIM)", pub(Environment.DIRECTORY_DCIM), Icons.Default.CameraAlt),
+        Quick("pictures", "Pictures", pub(Environment.DIRECTORY_PICTURES), Icons.Default.Image),
+        Quick("movies", "Movies", pub(Environment.DIRECTORY_MOVIES), Icons.Default.Movie),
+        Quick("music", "Music", pub(Environment.DIRECTORY_MUSIC), Icons.Default.MusicNote),
+        Quick("documents", "Documents", pub(Environment.DIRECTORY_DOCUMENTS), Icons.Default.Description),
+        Quick("screenshots", "Screenshots", File(pub(Environment.DIRECTORY_PICTURES), "Screenshots"), Icons.Default.Image),
+        Quick("whatsapp", "WhatsApp media", File(root, "Android/media/com.whatsapp/WhatsApp/Media"), Icons.Default.Chat),
+        Quick("telegram", "Telegram", File(root, "Android/media/org.telegram.messenger/Telegram"), Icons.Default.Chat)
+    ).filter { it.dir.exists() }
+}
+
+/** Turns the saved setup into the full ordered list (shown and hidden). */
+private fun resolveQuick(cfg: List<String>?): List<QuickEntry> {
+    val builtin = builtinQuick()
+    val byId = builtin.associateBy { it.id }
+    val out = ArrayList<QuickEntry>()
+    val seen = HashSet<String>()
+    for (line in cfg ?: emptyList()) {
+        val i = line.indexOf('|')
+        if (i < 1) continue
+        val on = line.substring(0, i) == "1"
+        val id = line.substring(i + 1)
+        if (!seen.add(id)) continue
+        if (id.startsWith("dir:")) {
+            val f = File(id.removePrefix("dir:"))
+            out.add(QuickEntry(Quick(id, f.name.ifEmpty { "/" }, f, Icons.Default.Folder), on))
+        } else {
+            byId[id]?.let { out.add(QuickEntry(it, on)) }
+        }
+    }
+    for (b in builtin) if (b.id !in seen) out.add(QuickEntry(b, true))
+    return out
+}
+
+private fun encodeQuick(list: List<QuickEntry>): List<String> =
+    list.map { (if (it.on) "1|" else "0|") + it.q.id }
 
 private data class StorageInfo(val root: StorageRoot, val total: Long, val free: Long)
 
@@ -880,11 +942,12 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                         }
                         LazyColumn(Modifier.fillMaxSize(), state = listState) {
                             items(vm.items, key = { it.path }) { item ->
-                                FileRow(
+                                WithDivider(Modifier.animateItem(), start = (when (settings.thumbSize) { 0 -> 36.dp; 2 -> 56.dp; else -> 44.dp } + 32.dp)) {
+FileRow(
                                     item = item,
                                     selected = item.path in vm.selected,
                                     highlighted = item.path == vm.focusPath,
-                                    modifier = Modifier.animateItem(),
+                                    
                                     showPath = showPath,
                                     onClick = { onItemClick(item) },
                                     onLongClick = {
@@ -892,6 +955,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                         vm.toggleSelect(item.path)
                                     }
                                 )
+}
                             }
                         }
                     } else {
@@ -1530,7 +1594,8 @@ private fun CategoryGrid(
 
 @Composable
 private fun ToolRow(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(
+    WithDivider(start = 56.dp) {
+Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
@@ -1542,6 +1607,7 @@ private fun ToolRow(icon: ImageVector, label: String, onClick: () -> Unit) {
         Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -1551,30 +1617,20 @@ private fun HomeContent(
     onOpenRecent: (FileItem) -> Unit
 ) {
     val st = vm.settings
-    val quick = remember {
-        listOf(
-            Quick("Downloads", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), Icons.Default.Download),
-            Quick("Camera (DCIM)", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), Icons.Default.CameraAlt),
-            Quick("Pictures", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), Icons.Default.Image),
-            Quick("Movies", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), Icons.Default.Movie),
-            Quick("Music", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), Icons.Default.MusicNote),
-            Quick("Documents", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), Icons.Default.Description),
-            Quick(
-                "Screenshots",
-                File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Screenshots"),
-                Icons.Default.Image
-            ),
-            Quick(
-                "WhatsApp media",
-                File(Environment.getExternalStorageDirectory(), "Android/media/com.whatsapp/WhatsApp/Media"),
-                Icons.Default.Chat
-            ),
-            Quick(
-                "Telegram",
-                File(Environment.getExternalStorageDirectory(), "Android/media/org.telegram.messenger/Telegram"),
-                Icons.Default.Chat
-            )
-        ).filter { it.dir.exists() }
+    val appCtx = LocalContext.current
+    val quickPrefs = remember { Prefs(appCtx) }
+    remember {
+        if (!SharedState.quickLoaded) {
+            SharedState.quickCfg = quickPrefs.quickConfig
+            SharedState.quickLoaded = true
+        }
+        0
+    }
+    val quickAll = remember(SharedState.quickCfg) { resolveQuick(SharedState.quickCfg) }
+    val quick = quickAll.filter { it.on && it.q.dir.exists() }
+    var editQuick by remember { mutableStateOf(false) }
+    LaunchedEffect(quick.map { it.q.id }) {
+        for (e in quick) quickStats[e.q.id] = folderStats(e.q.dir)
     }
     val primaryPath = remember { Environment.getExternalStorageDirectory().absolutePath }
     val spaces = remember(roots) { roots.map { StorageInfo(it, it.dir.totalSpace, it.dir.freeSpace) } }
@@ -1663,7 +1719,8 @@ private fun HomeContent(
             item { SectionTitle("Favorites") }
             items(vm.favorites, key = { "fav:$it" }) { path ->
                 val f = File(path)
-                Row(
+                WithDivider(start = 56.dp) {
+Row(
                     Modifier
                         .fillMaxWidth()
                         .clickable { vm.open(f) }
@@ -1686,12 +1743,24 @@ private fun HomeContent(
                         Icon(Icons.Default.Star, contentDescription = "Remove favorite", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
+}
             }
         }
         if (st.showQuickAccess) {
-            item { SectionTitle("Quick access") }
-            items(quick) { q ->
-                ToolRow(q.icon, q.name) { vm.open(q.dir) }
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { SectionTitle("Quick access") }
+                    IconButton(onClick = { editQuick = true }) {
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = "Customize quick access",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+            items(quick, key = { "quick:" + it.q.id }) { e ->
+                QuickRow(e.q, quickStats[e.q.id], st.binaryUnits) { vm.open(e.q.dir) }
             }
         }
         item { SectionTitle("Tools") }
@@ -1713,6 +1782,141 @@ private fun HomeContent(
         }
         item { ToolRow(Icons.Default.Settings, "Settings") { vm.openSettings() } }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+    if (editQuick) {
+        QuickEditDialog(
+            initial = quickAll,
+            roots = roots,
+            onSave = { list ->
+                val enc = encodeQuick(list)
+                SharedState.quickCfg = enc
+                quickPrefs.quickConfig = enc
+                editQuick = false
+            },
+            onReset = {
+                SharedState.quickCfg = null
+                quickPrefs.quickConfig = null
+                editQuick = false
+            },
+            onDismiss = { editQuick = false }
+        )
+    }
+}
+
+@Composable
+private fun QuickRow(q: Quick, stats: Pair<Long, Int>?, binary: Boolean, onClick: () -> Unit) {
+    WithDivider(start = 56.dp) {
+Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(q.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(q.name, style = MaterialTheme.typography.bodyLarge)
+            if (stats == null) {
+                CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp)
+            } else {
+                Text(
+                    "${formatSize(stats.first, binary)} (${stats.second})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+}
+
+@Composable
+private fun QuickEditDialog(
+    initial: List<QuickEntry>,
+    roots: List<StorageRoot>,
+    onSave: (List<QuickEntry>) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val items = remember { mutableStateListOf<QuickEntry>().apply { addAll(initial) } }
+    var picking by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Customize quick access") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                items.forEachIndexed { i, e ->
+                    val custom = e.q.id.startsWith("dir:")
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = e.on, onCheckedChange = { items[i] = e.copy(on = it) })
+                        Column(Modifier.weight(1f)) {
+                            Text(e.q.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (custom) {
+                                Text(
+                                    e.q.dir.absolutePath,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                val t = items[i]
+                                items[i] = items[i - 1]
+                                items[i - 1] = t
+                            },
+                            enabled = i > 0,
+                            modifier = Modifier.size(36.dp)
+                        ) { Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move up") }
+                        IconButton(
+                            onClick = {
+                                val t = items[i]
+                                items[i] = items[i + 1]
+                                items[i + 1] = t
+                            },
+                            enabled = i < items.lastIndex,
+                            modifier = Modifier.size(36.dp)
+                        ) { Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move down") }
+                        if (custom) {
+                            IconButton(onClick = { items.removeAt(i) }, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "Remove")
+                            }
+                        }
+                    }
+                }
+                TextButton(onClick = { picking = true }) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add folder")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(items.toList()) }) { Text("Done") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onReset) { Text("Reset") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }
+    )
+    if (picking) {
+        FolderPickerDialog(
+            start = Environment.getExternalStorageDirectory(),
+            roots = roots,
+            title = "Add to quick access",
+            confirmLabel = "Add",
+            onPick = { f ->
+                picking = false
+                val id = "dir:" + f.absolutePath
+                if (items.none { it.q.id == id }) {
+                    items.add(QuickEntry(Quick(id, f.name.ifEmpty { "/" }, f, Icons.Default.Folder), true))
+                }
+            },
+            onDismiss = { picking = false }
+        )
     }
 }
 
@@ -1837,7 +2041,8 @@ private fun FileRow(
     ) {
         FileThumb(
             item.cover ?: item, selected, thumb,
-            folderFallback = item.badge != null, badgeKind = item.badge
+            folderFallback = item.badge != null, badgeKind = item.badge,
+            assoc = item.cover == null
         )
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
@@ -1896,7 +2101,8 @@ private fun FileCell(
     ) {
         FileThumb(
             item.cover ?: item, selected, thumb,
-            folderFallback = item.badge != null, badgeKind = item.badge
+            folderFallback = item.badge != null, badgeKind = item.badge,
+            assoc = item.cover == null
         )
         Spacer(Modifier.height(4.dp))
         Text(

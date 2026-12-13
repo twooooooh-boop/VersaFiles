@@ -325,7 +325,8 @@ fun FileThumb(
     size: Dp,
     modifier: Modifier = Modifier,
     folderFallback: Boolean = false,
-    badgeKind: FileKind? = null
+    badgeKind: FileKind? = null,
+    assoc: Boolean = true
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -349,6 +350,12 @@ fun FileThumb(
             value = Thumbs.load(context, item, px)
         }
     }
+    // The app chosen with "Open with > Always" for this extension becomes the file's logo
+    val assocId = if (!assoc || item.isDir || item.kind == FileKind.FOLDER) null else {
+        val e = item.nameKey.substringAfterLast('.', "")
+        if (e.isEmpty()) null else SharedState.defaults[e]
+    }
+    val assocTarget = remember(assocId) { assocId?.let { assocTargetOf(it) } }
     val shape = RoundedCornerShape(8.dp)
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         val b = bitmap
@@ -370,6 +377,11 @@ fun FileThumb(
                     modifier = Modifier.size(size / 2.5f)
                 )
             }
+            if (assocTarget != null && badgeKind == null) {
+                Box(Modifier.align(Alignment.BottomStart)) { TargetIcon(assocTarget, size / 3f) }
+            }
+        } else if (assocTarget != null && !folderFallback) {
+            TargetIcon(assocTarget, size * 0.9f)
         } else {
             FileIcon(if (folderFallback) FileKind.FOLDER else item.kind, size)
         }
@@ -403,3 +415,11 @@ fun FileThumb(
         }
     }
 }
+
+private fun assocTargetOf(id: String): OpenTarget =
+    if (id.startsWith("b:")) {
+        OpenTarget(id, "", true)
+    } else {
+        val rest = id.removePrefix("e:")
+        OpenTarget(id, "", false, rest.substringBefore('/'), rest.substringAfter('/', ""))
+    }

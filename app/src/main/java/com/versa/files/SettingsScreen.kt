@@ -83,7 +83,8 @@ private fun ChipRow(
 
 @Composable
 private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
+    WithDivider(start = 16.dp) {
+Row(
         Modifier
             .fillMaxWidth()
             .clickable { onChange(!checked) }
@@ -102,6 +103,7 @@ private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChan
         }
         Switch(checked = checked, onCheckedChange = onChange)
     }
+}
 }
 
 @Composable
@@ -382,7 +384,8 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                 )
             } else {
                 defaults.entries.sortedBy { it.key }.forEach { entry ->
-                    Row(
+                    WithDivider(start = 16.dp) {
+Row(
                         Modifier
                             .fillMaxWidth()
                             .padding(start = 16.dp, end = 8.dp),
@@ -403,6 +406,7 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                         }
                         TextButton(onClick = { vm.clearDefault(entry.key) }) { Text("Clear") }
                     }
+}
                 }
                 OutlinedButton(
                     onClick = {

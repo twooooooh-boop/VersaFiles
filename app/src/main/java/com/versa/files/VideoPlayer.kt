@@ -289,7 +289,8 @@ private fun LevelIndicator(icon: ImageVector, level: Float) {
 
 @Composable
 private fun TrackRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
+    WithDivider(start = 48.dp) {
+Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
@@ -300,6 +301,7 @@ private fun TrackRow(label: String, selected: Boolean, onClick: () -> Unit) {
         Spacer(Modifier.width(8.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge)
     }
+}
 }
 
 @Composable
