@@ -416,7 +416,7 @@ fun FileThumb(
     }
 }
 
-private fun assocTargetOf(id: String): OpenTarget =
+internal fun assocTargetOf(id: String): OpenTarget =
     if (id.startsWith("b:")) {
         OpenTarget(id, "", true)
     } else {

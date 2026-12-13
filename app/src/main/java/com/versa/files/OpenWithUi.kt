@@ -20,8 +20,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderZip
@@ -33,6 +37,8 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -124,37 +130,90 @@ private fun TargetList(
     defaultId: String?,
     onSelect: (String) -> Unit
 ) {
-    LazyColumn(Modifier.heightIn(max = 420.dp)) {
-        items(targets, key = { it.id }) { t ->
-            val isSel = t.id == selectedId
-            WithDivider(start = 64.dp) {
-Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(if (isSel) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
-                    .clickable { onSelect(t.id) }
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TargetIcon(t)
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        t.label,
-                        style = MaterialTheme.typography.bodyLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (t.id == defaultId) {
-                        Text(
-                            "Current default",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+    var q by remember { mutableStateOf("") }
+    val shown = remember(targets, q) {
+        val n = q.trim()
+        if (n.isEmpty()) targets
+        else targets.filter { it.label.contains(n, ignoreCase = true) || it.pkg.contains(n, ignoreCase = true) }
+    }
+    Column {
+        OutlinedTextField(
+            value = q,
+            onValueChange = { q = it },
+            singleLine = true,
+            placeholder = { Text("Search apps") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = {
+                if (q.isNotEmpty()) {
+                    IconButton(onClick = { q = "" }) {
+                        Icon(Icons.Default.Close, contentDescription = "Clear search")
+                    }
+                }
+            },
+            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        if (shown.isEmpty()) {
+            Text(
+                "No apps match \u201c${q.trim()}\u201d",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(16.dp)
+            )
+        } else {
+            LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                items(shown, key = { it.id }) { t ->
+                    val isSel = t.id == selectedId
+                    WithDivider(start = 68.dp) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (isSel) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                    else Color.Transparent
+                                )
+                                .clickable { onSelect(t.id) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TargetIcon(t)
+                            Spacer(Modifier.width(16.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    t.label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (t.id == defaultId) {
+                                    Text(
+                                        "Current default",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                } else {
+                                    Text(
+                                        if (t.builtin) "Built in" else t.pkg,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (isSel) {
+                                Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = "Selected",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                     }
                 }
             }
-}
         }
     }
 }

@@ -1,6 +1,14 @@
 package com.versa.files
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -72,5 +80,43 @@ fun WithDivider(modifier: Modifier = Modifier, start: Dp = 0.dp, content: @Compo
     Column(modifier) {
         content()
         RowDivider(start)
+    }
+}
+
+/**
+ * One row of a rounded, tinted group. The first row rounds the top corners, the last the bottom
+ * ones, and an inset divider separates the rows in between.
+ */
+@Composable
+fun GroupedRow(
+    first: Boolean,
+    last: Boolean,
+    onClick: (() -> Unit)?,
+    dividerStart: Dp,
+    content: @Composable RowScope.() -> Unit
+) {
+    val r = 20.dp
+    val shape = RoundedCornerShape(
+        topStart = if (first) r else 0.dp,
+        topEnd = if (first) r else 0.dp,
+        bottomStart = if (last) r else 0.dp,
+        bottomEnd = if (last) r else 0.dp
+    )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content
+        )
+        if (!last) RowDivider(dividerStart)
     }
 }

@@ -18,6 +18,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
@@ -434,23 +437,51 @@ private val assocGroups = listOf(
     "Databases" to listOf("db", "sqlite")
 )
 
+private fun assocKind(ext: String): FileKind = when {
+    ext == "(none)" -> FileKind.OTHER
+    ext.startsWith("*") -> when (ext) {
+        "*image" -> FileKind.IMAGE
+        "*video" -> FileKind.VIDEO
+        "*audio" -> FileKind.AUDIO
+        "*pdf" -> FileKind.PDF
+        "*text" -> FileKind.TEXT
+        "*archive" -> FileKind.ARCHIVE
+        "*apk" -> FileKind.APK
+        else -> FileKind.OTHER
+    }
+    else -> kindOfExt(ext)
+}
+
+/** The app's logo when a default is set, otherwise the icon for that type of file. */
 @Composable
-private fun AssocRow(ext: String, current: String?, onClick: () -> Unit) {
-    WithDivider(start = 16.dp) {
-Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+internal fun AssocTile(ext: String, current: String?) {
+    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+        if (current != null) {
+            TargetIcon(assocTargetOf(current), 40.dp)
+        } else {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) { FileIcon(assocKind(ext), 24.dp) }
+        }
+    }
+}
+
+internal fun assocTitle(ext: String): String =
+    if (ext == "(none)") "Files without extension"
+    else if (ext.startsWith("*")) OpenWith.categoryLabel(ext)
+    else ".$ext"
+
+@Composable
+private fun AssocRow(ext: String, current: String?, first: Boolean, last: Boolean, onClick: () -> Unit) {
+    GroupedRow(first, last, onClick, 72.dp) {
+        AssocTile(ext, current)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                if (ext == "(none)") "Files without extension"
-                else if (ext.startsWith("*")) OpenWith.categoryLabel(ext)
-                else ".$ext",
-                style = MaterialTheme.typography.bodyLarge
-            )
+            Text(assocTitle(ext), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
             Text(
                 if (current == null) "Ask every time" else OpenWith.describe(current),
                 style = MaterialTheme.typography.bodySmall,
@@ -458,9 +489,12 @@ Row(
                 else MaterialTheme.colorScheme.primary
             )
         }
-        Icon(Icons.Default.ChevronRight, contentDescription = null)
+        Icon(
+            Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
-}
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -518,41 +552,58 @@ fun AssociationsScreen(vm: FileManagerViewModel) {
                 )
             }
             item {
-                Row(
+                Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(14.dp)
                 ) {
-                    OutlinedTextField(
-                        value = custom,
-                        onValueChange = { custom = it },
-                        singleLine = true,
-                        label = { Text("Add a type, for example log") },
-                        modifier = Modifier.weight(1f)
+                    Text("Add a custom type", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Write the extension, like .example, then pick the app that opens it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Button(onClick = {
-                        val e = custom.trim().trimStart('.').lowercase()
-                        if (e.isNotEmpty()) {
-                            vm.editAssociation(e)
-                            custom = ""
-                        }
-                    }) { Text("Add") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = custom,
+                            onValueChange = { v -> custom = v.filter { it.isLetterOrDigit() || it in "._-+" }.take(24) },
+                            singleLine = true,
+                            placeholder = { Text(".example") },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            enabled = custom.trim().trimStart('.').isNotEmpty(),
+                            onClick = {
+                                val e = custom.trim().trimStart('.').substringAfterLast('.').lowercase()
+                                if (e.isNotEmpty()) {
+                                    vm.editAssociation(e)
+                                    custom = ""
+                                }
+                            }
+                        ) { Text("Choose app") }
+                    }
                 }
             }
             if (q.isEmpty()) {
                 item(key = "t:cats") { SectionTitle("By category (covers every type in it)") }
-                items(assocCategories, key = { "cat:$it" }) { key ->
-                    AssocRow(key, defaults[key]) { vm.editAssociation(key) }
+                items(assocCategories.size, key = { "cat:" + assocCategories[it] }) { i ->
+                    val key = assocCategories[i]
+                    AssocRow(key, defaults[key], i == 0, i == assocCategories.lastIndex) { vm.editAssociation(key) }
                 }
             }
             assocGroups.forEach { (title, exts) ->
                 val shown = exts.filter { q.isEmpty() || it.contains(q) }
                 if (shown.isNotEmpty()) {
                     item(key = "t:$title") { SectionTitle(title) }
-                    items(shown, key = { "$title:$it" }) { ext ->
-                        AssocRow(ext, defaults[ext]) { vm.editAssociation(ext) }
+                    items(shown.size, key = { "$title:" + shown[it] }) { i ->
+                        val ext = shown[i]
+                        AssocRow(ext, defaults[ext], i == 0, i == shown.lastIndex) { vm.editAssociation(ext) }
                     }
                 }
             }
@@ -560,8 +611,9 @@ fun AssociationsScreen(vm: FileManagerViewModel) {
             val others = defaults.keys.filter { it !in known && !it.startsWith("*") && (q.isEmpty() || it.contains(q)) }.sorted()
             if (others.isNotEmpty()) {
                 item(key = "t:others") { SectionTitle("Your other types") }
-                items(others, key = { "o:$it" }) { ext ->
-                    AssocRow(ext, defaults[ext]) { vm.editAssociation(ext) }
+                items(others.size, key = { "o:" + others[it] }) { i ->
+                    val ext = others[i]
+                    AssocRow(ext, defaults[ext], i == 0, i == others.lastIndex) { vm.editAssociation(ext) }
                 }
             }
             item { Spacer(Modifier.height(24.dp)) }

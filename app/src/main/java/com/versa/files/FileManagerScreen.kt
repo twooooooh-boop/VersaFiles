@@ -917,7 +917,8 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                         SearchFilters(vm)
                     }
                     if (vm.items.isEmpty()) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        Box(Modifier.fillMaxWidth().padding(top = 120.dp), contentAlignment = Alignment.TopCenter) {
                             if (vm.loading) {
                                 CircularProgressIndicator()
                             } else {
@@ -931,6 +932,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                 )
                             }
                         }
+}
                     } else if (vm.activeViewMode == ViewMode.LIST) {
                         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                         val focusTarget = vm.focusPath
@@ -1629,12 +1631,29 @@ private fun HomeContent(
     val quickAll = remember(SharedState.quickCfg) { resolveQuick(SharedState.quickCfg) }
     val quick = quickAll.filter { it.on && it.q.dir.exists() }
     var editQuick by remember { mutableStateOf(false) }
-    LaunchedEffect(quick.map { it.q.id }) {
+    LaunchedEffect(quick.map { it.q.id }, refreshTick) {
         for (e in quick) quickStats[e.q.id] = folderStats(e.q.dir)
     }
     val primaryPath = remember { Environment.getExternalStorageDirectory().absolutePath }
-    val spaces = remember(roots) { roots.map { StorageInfo(it, it.dir.totalSpace, it.dir.freeSpace) } }
+    var refreshing by remember { mutableStateOf(false) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(refreshing) {
+        if (refreshing) {
+            kotlinx.coroutines.delay(900)
+            refreshing = false
+        }
+    }
+    val spaces = remember(roots, refreshTick) { roots.map { StorageInfo(it, it.dir.totalSpace, it.dir.freeSpace) } }
 
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            refreshing = true
+            refreshTick++
+            vm.refresh()
+        },
+        modifier = Modifier.fillMaxSize()
+    ) {
     LazyColumn(Modifier.fillMaxSize()) {
         item { SearchPill(onClick = { vm.openSearch(null) }) }
         item { SectionTitle("Storage") }
@@ -1782,6 +1801,7 @@ Row(
         }
         item { ToolRow(Icons.Default.Settings, "Settings") { vm.openSettings() } }
         item { Spacer(Modifier.height(24.dp)) }
+    }
     }
     if (editQuick) {
         QuickEditDialog(

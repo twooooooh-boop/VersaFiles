@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -43,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
@@ -383,7 +385,26 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             } else {
-                defaults.entries.sortedBy { it.key }.forEach { entry ->
+                val list = defaults.entries.sortedBy { it.key }
+                list.forEachIndexed { i, entry ->
+                    GroupedRow(i == 0, i == list.lastIndex, null, 72.dp) {
+                        AssocTile(entry.key, entry.value)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                assocTitle(entry.key),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                OpenWith.describe(entry.value),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        TextButton(onClick = { vm.clearDefault(entry.key) }) { Text("Clear") }
+                    }
+                }.forEach { entry ->
                     WithDivider(start = 16.dp) {
 Row(
                         Modifier
