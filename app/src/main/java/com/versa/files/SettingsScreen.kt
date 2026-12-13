@@ -404,30 +404,6 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                         }
                         TextButton(onClick = { vm.clearDefault(entry.key) }) { Text("Clear") }
                     }
-                }.forEach { entry ->
-                    WithDivider(start = 16.dp) {
-Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                if (entry.key == "(none)") "Files without extension"
-                                else if (entry.key.startsWith("*")) OpenWith.categoryLabel(entry.key)
-                                else ".${entry.key}",
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                            Text(
-                                OpenWith.describe(entry.value),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        TextButton(onClick = { vm.clearDefault(entry.key) }) { Text("Clear") }
-                    }
-}
                 }
                 OutlinedButton(
                     onClick = {

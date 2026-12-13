@@ -1631,12 +1631,12 @@ private fun HomeContent(
     val quickAll = remember(SharedState.quickCfg) { resolveQuick(SharedState.quickCfg) }
     val quick = quickAll.filter { it.on && it.q.dir.exists() }
     var editQuick by remember { mutableStateOf(false) }
+    var refreshTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(quick.map { it.q.id }, refreshTick) {
         for (e in quick) quickStats[e.q.id] = folderStats(e.q.dir)
     }
     val primaryPath = remember { Environment.getExternalStorageDirectory().absolutePath }
     var refreshing by remember { mutableStateOf(false) }
-    var refreshTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(refreshing) {
         if (refreshing) {
             kotlinx.coroutines.delay(900)
