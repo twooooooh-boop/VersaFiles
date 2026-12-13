@@ -891,6 +891,11 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                 .fillMaxSize()
         ) {
             val dir = vm.currentDir
+            val locKey = when {
+                cat != null -> "cat:" + cat.name + "|" + (vm.categoryDir?.absolutePath ?: "")
+                dir != null -> dir.absolutePath
+                else -> "home"
+            } + (if (vm.searching) "|search" else "")
             if (vm.page == Page.SEARCH) {
                 SearchBody(vm)
             } else if (dir == null && cat == null) {
@@ -935,7 +940,15 @@ Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         }
 }
                     } else if (vm.activeViewMode == ViewMode.LIST) {
-                        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                        val listState = remember(locKey) {
+                            val saved = vm.savedScroll(locKey)
+                            androidx.compose.foundation.lazy.LazyListState(saved.first, saved.second)
+                        }
+                        LaunchedEffect(listState, locKey) {
+                            androidx.compose.runtime.snapshotFlow {
+                                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                            }.collect { vm.saveScroll(locKey, it.first, it.second) }
+                        }
                         val focusTarget = vm.focusPath
                         LaunchedEffect(focusTarget, vm.items.size, vm.loading) {
                             if (focusTarget != null) {
@@ -967,7 +980,15 @@ FileRow(
                             2 -> 136.dp
                             else -> 108.dp
                         }
-                        val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+                        val gridState = remember(locKey) {
+                            val saved = vm.savedScroll(locKey)
+                            androidx.compose.foundation.lazy.grid.LazyGridState(saved.first, saved.second)
+                        }
+                        LaunchedEffect(gridState, locKey) {
+                            androidx.compose.runtime.snapshotFlow {
+                                gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+                            }.collect { vm.saveScroll(locKey, it.first, it.second) }
+                        }
                         val focusTarget = vm.focusPath
                         LaunchedEffect(focusTarget, vm.items.size, vm.loading) {
                             if (focusTarget != null) {
@@ -1664,7 +1685,16 @@ private fun HomeContent(
         },
         modifier = Modifier.fillMaxSize()
     ) {
-    LazyColumn(Modifier.fillMaxSize()) {
+    val homeState = remember {
+        val saved = vm.savedScroll("home")
+        androidx.compose.foundation.lazy.LazyListState(saved.first, saved.second)
+    }
+    LaunchedEffect(homeState) {
+        androidx.compose.runtime.snapshotFlow {
+            homeState.firstVisibleItemIndex to homeState.firstVisibleItemScrollOffset
+        }.collect { vm.saveScroll("home", it.first, it.second) }
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = homeState) {
         item { SearchPill(onClick = { vm.openSearch(null) }) }
         item { SectionTitle("Storage") }
         items(spaces) { info ->

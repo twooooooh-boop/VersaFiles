@@ -394,6 +394,15 @@ class FileManagerViewModel : ViewModel() {
 
     // ---------- navigation ----------
 
+    /** Where each folder, category and Home was scrolled to, so going back lands on the same spot. */
+    private val scrollMemory = HashMap<String, Pair<Int, Int>>()
+
+    fun savedScroll(key: String): Pair<Int, Int> = scrollMemory[key] ?: (0 to 0)
+
+    fun saveScroll(key: String, index: Int, offset: Int) {
+        scrollMemory[key] = index to offset
+    }
+
     /** The Quick access folder we came in through. Back from it leads Home, not to its parent. */
     private var quickRoot: File? = null
 
@@ -411,6 +420,9 @@ class FileManagerViewModel : ViewModel() {
     fun open(dir: File?) {
         val qr = quickRoot
         if (qr != null && (dir == null || !isInside(dir, qr))) quickRoot = null
+        // Going back (or reloading) keeps the old scroll; walking into a folder starts at the top
+        val prev = currentDir
+        if (dir != null && !(prev != null && isInside(prev, dir))) scrollMemory.remove(dir.absolutePath)
         loadJob?.cancel()
         currentDir = dir
         category = null
@@ -437,6 +449,7 @@ class FileManagerViewModel : ViewModel() {
 
     fun openCategory(c: Category) {
         quickRoot = null
+        scrollMemory.keys.removeAll { it.startsWith("cat:" + c.name + "|") }
         loadJob?.cancel()
         currentDir = null
         category = c
@@ -452,6 +465,8 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun openCategoryFolder(dir: File?) {
+        val cn = category?.name
+        if (dir != null && cn != null) scrollMemory.remove("cat:" + cn + "|" + dir.absolutePath)
         catTrail = if (dir == null) emptyList() else catTrail + dir
         categoryDir = dir
         selected = emptySet()
