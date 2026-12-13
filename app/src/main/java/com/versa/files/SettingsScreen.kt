@@ -1,5 +1,13 @@
 package com.versa.files
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.shape.RoundedCornerShape
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -85,8 +93,7 @@ private fun ChipRow(
 
 @Composable
 private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-    WithDivider(start = 16.dp) {
-Row(
+    Row(
         Modifier
             .fillMaxWidth()
             .clickable { onChange(!checked) }
@@ -106,6 +113,156 @@ Row(
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }
+
+private class SettingEntry(
+    val section: String,
+    val search: String,
+    val bare: Boolean = false,
+    val content: @Composable () -> Unit
+)
+
+/** One rounded, tinted card holding a run of settings, separated by inset dividers. */
+@Composable
+private fun SettingsCard(entries: List<SettingEntry>) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        entries.forEachIndexed { i, e ->
+            Column(Modifier.padding(vertical = 6.dp)) { e.content() }
+            if (i < entries.lastIndex) RowDivider(16.dp)
+        }
+    }
+}
+
+@Composable
+private fun SettingsSearchField(query: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onChange,
+        singleLine = true,
+        placeholder = { Text("Search settings") },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onChange("") }) {
+                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                }
+            }
+        },
+        shape = RoundedCornerShape(28.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    )
+}
+
+@Composable
+private fun ThemeGallery(vm: FileManagerViewModel, s: Settings) {
+    LabelText("Themes")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ThemePresets.forEach { t ->
+            ThemeCard(t, t.matches(s)) {
+                vm.updateSettings {
+                    it.copy(themeMode = t.mode, palette = t.palette, amoled = t.amoled, corners = t.corners)
+                }
+            }
+        }
+    }
+    Text(
+        "Pick a ready-made look, or fine-tune the mode, color and corners below.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)
+    )
+}
+
+/** A small preview of how a theme looks, drawn from that theme's own colors. */
+@Composable
+private fun ThemeCard(t: ThemePreset, selected: Boolean, onClick: () -> Unit) {
+    val dark = t.mode == ThemeMode.DARK
+    val cs = remember(t) { schemeFromSeed(Palettes[t.palette].seed, dark) }
+    val bg = if (dark && t.amoled) Color.Black else cs.surface
+    val radius = when (t.corners) {
+        0 -> 6.dp
+        2 -> 22.dp
+        else -> 14.dp
+    }
+    val shape = RoundedCornerShape(radius)
+    Column(
+        Modifier
+            .width(104.dp)
+            .clip(shape)
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(116.dp)
+                .clip(shape)
+                .background(bg)
+                .border(
+                    if (selected) 3.dp else 1.dp,
+                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    shape
+                )
+                .padding(10.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(cs.primary)
+                )
+                repeat(3) { i ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(14.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (i == 0) cs.primary else cs.primaryContainer)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(8.dp)
+                                .clip(CircleShape)
+                                .background(cs.onSurface.copy(alpha = 0.25f))
+                        )
+                    }
+                }
+            }
+            if (selected) {
+                Icon(
+                    Icons.Default.Check,
+                    contentDescription = "Selected",
+                    tint = cs.primary,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(18.dp)
+                )
+            }
+        }
+        Text(
+            t.name,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+        )
+    }
 }
 
 @Composable
@@ -159,21 +316,33 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
         ) {
+            var query by remember { mutableStateOf("") }
+            val entries = listOf(
+                SettingEntry("General", "Choose which app opens each file type") {
             OutlinedButton(
                 onClick = { vm.openAssociations() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) { Text("Choose which app opens each file type") }
-
-            SectionTitle("Appearance")
+                },
+                SettingEntry(
+                    "Appearance",
+                    "themes presets ready made look daylight midnight forest sunset blossom graphite violet deep sea dark light",
+                    bare = true
+                ) { ThemeGallery(vm, s) },
+                SettingEntry("Appearance", "Theme") {
             LabelText("Theme")
             ChipRow(ThemeMode.entries.map { it.label }, s.themeMode.ordinal) { i ->
                 vm.updateSettings { it.copy(themeMode = ThemeMode.entries[i]) }
             }
+                },
+                SettingEntry("Appearance", "AMOLED black Pure black background in dark theme") {
             SwitchRow("AMOLED black", "Pure black background in dark theme", s.amoled) { v ->
                 vm.updateSettings { it.copy(amoled = v) }
             }
+                },
+                SettingEntry("Appearance", "Color Material You (follows your wallpaper) Custom color  Custom hue") {
             LabelText("Color")
             Row(
                 Modifier
@@ -243,44 +412,64 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
+                },
+                SettingEntry("Appearance", "Corner style Sharp Rounded Extra round") {
             LabelText("Corner style")
             ChipRow(listOf("Sharp", "Rounded", "Extra round"), s.corners) { i ->
                 vm.updateSettings { it.copy(corners = i) }
             }
-
-            SectionTitle("File list")
+                },
+                SettingEntry("File list", "Folder view List Grid") {
             LabelText("Folder view")
             ChipRow(listOf("List", "Grid"), vm.viewMode.ordinal) { i ->
                 vm.changeViewMode(ViewMode.entries[i])
             }
+                },
+                SettingEntry("File list", "Category view (Images, Videos, Audio, ...) List Grid") {
             LabelText("Category view (Images, Videos, Audio, ...)")
             ChipRow(listOf("List", "Grid"), vm.catViewMode.ordinal) { i ->
                 vm.changeCatViewMode(ViewMode.entries[i])
             }
+                },
+                SettingEntry("File list", "Sort by") {
             LabelText("Sort by")
             ChipRow(SortBy.entries.map { it.label.replaceFirstChar { c -> c.uppercase() } }, vm.sortBy.ordinal) { i ->
                 vm.setSortOrder(SortBy.entries[i], vm.ascending)
             }
+                },
+                SettingEntry("File list", "Ascending order") {
             SwitchRow("Ascending order", null, vm.ascending) { v ->
                 vm.setSortOrder(vm.sortBy, v)
             }
+                },
+                SettingEntry("File list", "Folders first") {
             SwitchRow("Folders first", null, s.foldersFirst) { v ->
                 vm.updateSettings(refreshList = true) { it.copy(foldersFirst = v) }
             }
+                },
+                SettingEntry("File list", "Show hidden files Files and folders starting with a dot") {
             SwitchRow("Show hidden files", "Files and folders starting with a dot", vm.showHidden) {
                 vm.toggleHidden()
             }
+                },
+                SettingEntry("File list", "Row density Compact Comfortable Spacious") {
             LabelText("Row density")
             ChipRow(listOf("Compact", "Comfortable", "Spacious"), s.density) { i ->
                 vm.updateSettings { it.copy(density = i) }
             }
+                },
+                SettingEntry("File list", "Thumbnail size Small Medium Large") {
             LabelText("Thumbnail size")
             ChipRow(listOf("Small", "Medium", "Large"), s.thumbSize) { i ->
                 vm.updateSettings { it.copy(thumbSize = i) }
             }
+                },
+                SettingEntry("File list", "Show thumbnails Turn off for the fastest scrolling") {
             SwitchRow("Show thumbnails", "Turn off for the fastest scrolling", s.showThumbs) { v ->
                 vm.updateSettings { it.copy(showThumbs = v) }
             }
+                },
+                SettingEntry("File list", "Show thumbnails for Images Videos Audio cover art App icons (APK) PDF first page") {
             LabelText("Show thumbnails for")
             listOf(
                 "Images" to 1,
@@ -295,47 +484,65 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     }
                 }
             }
+                },
+                SettingEntry("File list", "Show file sizes") {
             SwitchRow("Show file sizes", null, s.showSizes) { v ->
                 vm.updateSettings { it.copy(showSizes = v) }
             }
+                },
+                SettingEntry("File list", "Show dates") {
             SwitchRow("Show dates", null, s.showDates) { v ->
                 vm.updateSettings { it.copy(showDates = v) }
             }
+                },
+                SettingEntry("File list", "Date format") {
             LabelText("Date format")
             ChipRow(DateStyle.entries.map { it.label }, s.dateStyle.ordinal) { i ->
                 vm.updateSettings { it.copy(dateStyle = DateStyle.entries[i]) }
             }
+                },
+                SettingEntry("File list", "Size units Binary (1024) Decimal (1000)") {
             LabelText("Size units")
             ChipRow(listOf("Binary (1024)", "Decimal (1000)"), if (s.binaryUnits) 0 else 1) { i ->
                 vm.updateSettings { it.copy(binaryUnits = i == 0) }
             }
-
-            SectionTitle("Home screen")
+                },
+                SettingEntry("Home screen", "Start in") {
             LabelText("Start in")
             ChipRow(StartLocation.entries.map { it.label }, s.startLocation.ordinal) { i ->
                 vm.updateSettings { it.copy(startLocation = StartLocation.entries[i]) }
             }
+                },
+                SettingEntry("Home screen", "Recent files") {
             SwitchRow("Recent files", null, s.showRecent) { v ->
                 vm.updateSettings { it.copy(showRecent = v) }
             }
+                },
+                SettingEntry("Home screen", "Categories") {
             SwitchRow("Categories", null, s.showCategories) { v ->
                 vm.updateSettings { it.copy(showCategories = v) }
             }
+                },
+                SettingEntry("Home screen", "Quick access") {
             SwitchRow("Quick access", null, s.showQuickAccess) { v ->
                 vm.updateSettings { it.copy(showQuickAccess = v) }
             }
-
-            SectionTitle("Behavior")
+                },
+                SettingEntry("Behavior", "Ask before deleting When off, deleted items go straight to trash") {
             SwitchRow(
                 "Ask before deleting",
                 "When off, deleted items go straight to trash",
                 s.confirmDelete
             ) { v -> vm.updateSettings { it.copy(confirmDelete = v) } }
+                },
+                SettingEntry("Behavior", "Confirm important actions Ask before clean-ups, restores, resets, replacing files and stopping operations") {
             SwitchRow(
                 "Confirm important actions",
                 "Ask before clean-ups, restores, resets, replacing files and stopping operations",
                 s.confirmDangerous
             ) { v -> vm.updateSettings { it.copy(confirmDangerous = v) } }
+                },
+                SettingEntry("Behavior", "Text editor font size:  sp") {
             LabelText("Text editor font size: ${s.editorFontSize} sp")
             Slider(
                 value = s.editorFontSize.toFloat(),
@@ -344,8 +551,8 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                 steps = 10,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
-
-            SectionTitle("Opening files")
+                },
+                SettingEntry("Opening files", "Ask which app to use Show the Open with list (JUST ONCE / ALWAYS) when you tap a file VersaFiles will ask which app to use Files open with your saved or first choice") {
             SwitchRow(
                 "Ask which app to use",
                 "Show the Open with list (JUST ONCE / ALWAYS) when you tap a file",
@@ -357,6 +564,8 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     else "Files open with your saved or first choice"
                 )
             }
+                },
+                SettingEntry("Opening files", "Built-in text editor opens files up to 100 KB 200 KB 500 KB 1 MB Bigger files, binary files and files with giant lines open in a safe read-only viewer.") {
             LabelText("Built-in text editor opens files up to")
             val editorOptions = listOf(100, 200, 500, 1000)
             ChipRow(
@@ -369,12 +578,16 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp)
             )
+                },
+                SettingEntry("Opening files", "File associations (choose an app per file type)") {
             OutlinedButton(
                 onClick = { vm.openAssociations() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) { Text("File associations (choose an app per file type)") }
+                },
+                SettingEntry("Opening files", "Always-open choices None yet. Choose ALWAYS in the Open with list to set one. Clear Clear all default apps? You will be asked which app to use again for every file type. Clear all Clear all", bare = true) {
             LabelText("Always-open choices")
             val defaults = SharedState.defaults
             if (defaults.isEmpty()) {
@@ -418,8 +631,8 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) { Text("Clear all") }
             }
-
-            SectionTitle("Trash")
+                },
+                SettingEntry("Trash", "Enable trash Deleted files go to trash so you can restore them Deleted files are removed permanently Trash turned on. Deleted files can be restored Turn off trash? Deleted files will be removed permanently. You can still undo for a few seconds. Turn off Trash turned off. Deletes are permanent (Undo works for a few seconds)") {
             SwitchRow(
                 "Enable trash",
                 if (s.trashEnabled) "Deleted files go to trash so you can restore them"
@@ -440,6 +653,8 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     }
                 }
             }
+                },
+                SettingEntry("Trash", "Empty trash automatically Never After 7 days After 30 days After 60 days Empty trash after  days? Items in the trash that are older than  days will be deleted automatically. Use  days") {
             LabelText("Empty trash automatically")
             val dayOptions = listOf(0, 7, 30, 60)
             ChipRow(
@@ -459,20 +674,22 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     vm.updateSettings { it.copy(trashAutoEmptyDays = days) }
                 }
             }
+                },
+                SettingEntry("Trash", "Open trash") {
             OutlinedButton(
                 onClick = { vm.openTrash() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) { Text("Open trash") }
-
-            SectionTitle("File operations")
+                },
+                SettingEntry("File operations", "If a file already exists Keep both Replace Skip") {
             LabelText("If a file already exists")
             ChipRow(listOf("Keep both", "Replace", "Skip"), s.conflictMode) { i ->
                 vm.updateSettings { it.copy(conflictMode = i) }
             }
-
-            SectionTitle("Maintenance")
+                },
+                SettingEntry("Maintenance", "Clear thumbnail cache? Thumbnails will be rebuilt as you browse, so folders may load a little slower at first. Your files are not touched. Clear Clear thumbnail cache") {
             OutlinedButton(
                 onClick = {
                     vm.ask(
@@ -485,6 +702,8 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp)
             ) { Text("Clear thumbnail cache") }
+                },
+                SettingEntry("Maintenance", "Reset all settings? Every option goes back to its default. Your files are not touched. Reset Reset all settings") {
             OutlinedButton(
                 onClick = {
                     vm.ask(
@@ -497,15 +716,51 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp)
             ) { Text("Reset all settings") }
-
-            SectionTitle("About")
+                },
+                SettingEntry("About", "VersaFiles 1.8") {
             Text(
                 "VersaFiles 1.8",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 16.dp, bottom = 32.dp)
             )
-            Spacer(Modifier.height(16.dp))
+                }
+            )
+            SettingsSearchField(query) { query = it }
+            val tokens = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
+            val shown = entries.filter { e ->
+                val hay = (e.section + " " + e.search).lowercase()
+                tokens.all { it in hay }
+            }
+            if (shown.isEmpty()) {
+                Text(
+                    "No settings match \u201c${query.trim()}\u201d",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(24.dp)
+                )
+            }
+            shown.groupBy { it.section }.forEach { (section, list) ->
+                SectionTitle(section)
+                val blocks = ArrayList<List<SettingEntry>>()
+                var acc = ArrayList<SettingEntry>()
+                for (e in list) {
+                    if (e.bare) {
+                        if (acc.isNotEmpty()) {
+                            blocks.add(acc)
+                            acc = ArrayList()
+                        }
+                        blocks.add(listOf(e))
+                    } else {
+                        acc.add(e)
+                    }
+                }
+                if (acc.isNotEmpty()) blocks.add(acc)
+                blocks.forEach { block ->
+                    if (block[0].bare) block[0].content() else SettingsCard(block)
+                }
+            }
+            Spacer(Modifier.height(32.dp))
         }
     }
 }

@@ -61,3 +61,27 @@ data class Settings(
     val thumbMask: Int = 31,
     val confirmDangerous: Boolean = true
 )
+
+/** A ready-made look: mode, color, black background and corner style in one tap. */
+@Immutable
+data class ThemePreset(
+    val name: String,
+    val mode: ThemeMode,
+    val palette: Int,
+    val amoled: Boolean = false,
+    val corners: Int = 1
+)
+
+val ThemePresets = listOf(
+    ThemePreset("Daylight", ThemeMode.LIGHT, 0),
+    ThemePreset("Midnight", ThemeMode.DARK, 1, amoled = true),
+    ThemePreset("Forest", ThemeMode.DARK, 8),
+    ThemePreset("Sunset", ThemeMode.LIGHT, 5, corners = 2),
+    ThemePreset("Blossom", ThemeMode.LIGHT, 3, corners = 2),
+    ThemePreset("Graphite", ThemeMode.DARK, 11, corners = 0),
+    ThemePreset("Violet Night", ThemeMode.DARK, 2, amoled = true),
+    ThemePreset("Deep Sea", ThemeMode.DARK, 10)
+)
+
+fun ThemePreset.matches(s: Settings): Boolean =
+    s.themeMode == mode && s.palette == palette && s.amoled == amoled && s.corners == corners

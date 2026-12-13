@@ -1,5 +1,6 @@
 package com.versa.files
 
+import android.view.KeyEvent
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -59,6 +60,15 @@ class MainActivity : ComponentActivity() {
                 Root(vm, tabs, crashReport)
             }
         }
+    }
+
+    /** The Escape key of a hardware keyboard goes back exactly like the Back button. */
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE && onBackPressedDispatcher.hasEnabledCallbacks()) {
+            onBackPressedDispatcher.onBackPressed()
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 }
 

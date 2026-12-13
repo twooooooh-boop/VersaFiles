@@ -144,6 +144,13 @@ Row(
 @Composable
 fun CleanerScreen(vm: FileManagerViewModel) {
     val st = LocalSettings.current
+    val clipboard = LocalClipboardManager.current
+    val copyPaths: (List<String>) -> Unit = { paths ->
+        if (paths.isNotEmpty()) {
+            clipboard.setText(AnnotatedString(paths.joinToString("\n")))
+            vm.showMessage("Copied ${paths.size} path(s)")
+        }
+    }
     BackHandler { vm.closePage() }
     val selectedSize = remember(vm.cleanSelected, vm.cleanGroups) {
         vm.cleanGroups.sumOf { g ->
@@ -175,6 +182,9 @@ fun CleanerScreen(vm: FileManagerViewModel) {
                             .padding(start = 16.dp)
                             .weight(1f)
                     )
+                    IconButton(onClick = { copyPaths(vm.cleanSelected.toList()) }) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = "Copy paths of selected files")
+                    }
                     Button(
                         onClick = {
                             vm.ask(
@@ -229,6 +239,13 @@ fun CleanerScreen(vm: FileManagerViewModel) {
                                         "${g.files.size} item(s)  ·  ${formatSize(g.totalSize, st.binaryUnits)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(onClick = { copyPaths(g.files.map { it.file.absolutePath }) }) {
+                                    Icon(
+                                        Icons.Default.ContentCopy,
+                                        contentDescription = "Copy paths of this group",
+                                        tint = MaterialTheme.colorScheme.primary
                                     )
                                 }
                                 TextButton(onClick = { vm.toggleCleanGroup(g) }) { Text("Select all") }

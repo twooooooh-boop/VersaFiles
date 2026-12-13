@@ -1,5 +1,8 @@
 package com.versa.files
 
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.material.icons.filled.ContentCopy
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -331,6 +334,13 @@ Row(
 @Composable
 fun DuplicatesScreen(vm: FileManagerViewModel) {
     val binary = LocalSettings.current.binaryUnits
+    val clipboard = LocalClipboardManager.current
+    val copyPaths: (List<String>) -> Unit = { paths ->
+        if (paths.isNotEmpty()) {
+            clipboard.setText(AnnotatedString(paths.joinToString("\n")))
+            vm.showMessage("Copied ${paths.size} path(s)")
+        }
+    }
     BackHandler { vm.closePage() }
 
     Scaffold(
@@ -345,6 +355,12 @@ fun DuplicatesScreen(vm: FileManagerViewModel) {
                 actions = {
                     if (!vm.dupScanning && vm.dupGroups.isNotEmpty()) {
                         TextButton(onClick = vm::autoSelectDuplicates) { Text("Auto-select") }
+                        IconButton(
+                            enabled = vm.dupSelected.isNotEmpty(),
+                            onClick = { copyPaths(vm.dupSelected.toList()) }
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy paths of selected files")
+                        }
                         IconButton(
                             enabled = vm.dupSelected.isNotEmpty(),
                             onClick = {
@@ -393,12 +409,26 @@ fun DuplicatesScreen(vm: FileManagerViewModel) {
                 LazyColumn(Modifier.fillMaxSize()) {
                     vm.dupGroups.forEach { g ->
                         item(key = "h:${g.key}") {
-                            Text(
-                                "${g.files.size} copies  ·  ${formatSize(g.size, binary)} each",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)
-                            )
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 4.dp, top = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "${g.files.size} copies  ·  ${formatSize(g.size, binary)} each",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { copyPaths(g.files.map { it.absolutePath }) }) {
+                                    Icon(
+                                        Icons.Default.ContentCopy,
+                                        contentDescription = "Copy paths of this group",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
                         }
                         items(g.files, key = { it.absolutePath }) { f ->
                             val item = remember(f) { toItem(f) }

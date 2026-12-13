@@ -21,7 +21,7 @@ import kotlin.concurrent.thread
 
 const val MAX_EDIT_BYTES = 200L * 1024
 
-enum class Page { FILES, TRASH, ANALYZER, DUPLICATES, CLEANER, APPS, SHARE, ARCHIVE, ASSOCIATIONS, SEARCH, SETTINGS }
+enum class Page { FILES, TRASH, ANALYZER, DUPLICATES, CLEANER, CACHE, APPS, SHARE, ARCHIVE, ASSOCIATIONS, SEARCH, SETTINGS }
 
 data class PasteBuffer(val files: List<File>, val move: Boolean)
 
@@ -394,7 +394,23 @@ class FileManagerViewModel : ViewModel() {
 
     // ---------- navigation ----------
 
+    /** The Quick access folder we came in through. Back from it leads Home, not to its parent. */
+    private var quickRoot: File? = null
+
+    private fun isInside(child: File, root: File): Boolean {
+        val c = child.absolutePath
+        val r = root.absolutePath
+        return c == r || c.startsWith(r + File.separator)
+    }
+
+    fun openQuick(dir: File) {
+        open(dir)
+        quickRoot = dir
+    }
+
     fun open(dir: File?) {
+        val qr = quickRoot
+        if (qr != null && (dir == null || !isInside(dir, qr))) quickRoot = null
         loadJob?.cancel()
         currentDir = dir
         category = null
@@ -420,6 +436,7 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun openCategory(c: Category) {
+        quickRoot = null
         loadJob?.cancel()
         currentDir = null
         category = c
@@ -558,7 +575,8 @@ class FileManagerViewModel : ViewModel() {
             category != null -> open(null)
             else -> {
                 val dir = currentDir ?: return
-                if (dir.absolutePath in rootPaths) open(null) else open(dir.parentFile)
+                if (dir.absolutePath in rootPaths || dir.absolutePath == quickRoot?.absolutePath) open(null)
+                else open(dir.parentFile)
             }
         }
     }
@@ -1698,6 +1716,10 @@ class FileManagerViewModel : ViewModel() {
     }
 
     // ---------- cleaner ----------
+
+    fun openCache() {
+        page = Page.CACHE
+    }
 
     fun openCleaner() {
         page = Page.CLEANER

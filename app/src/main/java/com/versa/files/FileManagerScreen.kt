@@ -212,6 +212,7 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
             Page.ANALYZER -> AnalyzerScreen(active)
             Page.DUPLICATES -> DuplicatesScreen(active)
             Page.CLEANER -> CleanerScreen(active)
+            Page.CACHE -> CacheScreen(active)
             Page.APPS -> AppsScreen(active)
             Page.SHARE -> ShareScreen(active)
             Page.ARCHIVE -> ArchiveScreen(active)
@@ -1594,21 +1595,20 @@ private fun CategoryGrid(
     }
 }
 
+private class ToolDef(val icon: ImageVector, val label: String, val onClick: () -> Unit)
+
 @Composable
-private fun ToolRow(icon: ImageVector, label: String, onClick: () -> Unit) {
-    WithDivider(start = 56.dp) {
-Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+private fun ToolRow(tool: ToolDef, first: Boolean, last: Boolean) {
+    GroupedRow(first, last, tool.onClick, 54.dp) {
+        Icon(tool.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(16.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Text(tool.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Icon(
+            Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
-}
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -1645,6 +1645,16 @@ private fun HomeContent(
     }
     val spaces = remember(roots, refreshTick) { roots.map { StorageInfo(it, it.dir.totalSpace, it.dir.freeSpace) } }
 
+    val tools = listOf(
+        ToolDef(Icons.Default.Delete, if (vm.trashCount > 0) "Trash (${vm.trashCount})" else "Trash") { vm.openTrash() },
+        ToolDef(Icons.Default.Android, "Apps") { vm.openApps() },
+        ToolDef(Icons.Default.PieChart, "Storage analyzer") { vm.openAnalyzer() },
+        ToolDef(Icons.Default.ContentCopy, "Duplicate finder") { vm.openDuplicates() },
+        ToolDef(Icons.Default.CleaningServices, "Cleaner") { vm.openCleaner() },
+        ToolDef(Icons.Default.Cached, "Cache cleaner") { vm.openCache() },
+        ToolDef(Icons.Default.Wifi, if (ShareManager.running) "Wi-Fi share (on)" else "Wi-Fi share") { vm.openShare(null) },
+        ToolDef(Icons.Default.Settings, "Settings") { vm.openSettings() }
+    )
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = {
@@ -1736,16 +1746,10 @@ private fun HomeContent(
         }
         if (vm.favorites.isNotEmpty()) {
             item { SectionTitle("Favorites") }
-            items(vm.favorites, key = { "fav:$it" }) { path ->
+            items(vm.favorites.size, key = { "fav:" + vm.favorites[it] }) { i ->
+                val path = vm.favorites[i]
                 val f = File(path)
-                WithDivider(start = 56.dp) {
-Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { vm.open(f) }
-                        .padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                GroupedRow(i == 0, i == vm.favorites.lastIndex, { vm.open(f) }, 54.dp) {
                     Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
@@ -1762,7 +1766,6 @@ Row(
                         Icon(Icons.Default.Star, contentDescription = "Remove favorite", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
-}
             }
         }
         if (st.showQuickAccess) {
@@ -1778,28 +1781,13 @@ Row(
                     }
                 }
             }
-            items(quick, key = { "quick:" + it.q.id }) { e ->
-                QuickRow(e.q, quickStats[e.q.id], st.binaryUnits) { vm.open(e.q.dir) }
+            items(quick.size, key = { "quick:" + quick[it].q.id }) { i ->
+                val e = quick[i]
+                QuickRow(e.q, quickStats[e.q.id], st.binaryUnits, i == 0, i == quick.lastIndex) { vm.openQuick(e.q.dir) }
             }
         }
         item { SectionTitle("Tools") }
-        item {
-            ToolRow(
-                Icons.Default.Delete,
-                if (vm.trashCount > 0) "Trash (${vm.trashCount})" else "Trash"
-            ) { vm.openTrash() }
-        }
-        item { ToolRow(Icons.Default.Android, "Apps") { vm.openApps() } }
-        item { ToolRow(Icons.Default.PieChart, "Storage analyzer") { vm.openAnalyzer() } }
-        item { ToolRow(Icons.Default.ContentCopy, "Duplicate finder") { vm.openDuplicates() } }
-        item { ToolRow(Icons.Default.CleaningServices, "Cleaner") { vm.openCleaner() } }
-        item {
-            ToolRow(
-                Icons.Default.Wifi,
-                if (ShareManager.running) "Wi-Fi share (on)" else "Wi-Fi share"
-            ) { vm.openShare(null) }
-        }
-        item { ToolRow(Icons.Default.Settings, "Settings") { vm.openSettings() } }
+        items(tools.size, key = { "tool$it" }) { i -> ToolRow(tools[i], i == 0, i == tools.lastIndex) }
         item { Spacer(Modifier.height(24.dp)) }
     }
     }
@@ -1823,16 +1811,15 @@ Row(
     }
 }
 
-@Composable
-private fun QuickRow(q: Quick, stats: Pair<Long, Int>?, binary: Boolean, onClick: () -> Unit) {
-    WithDivider(start = 56.dp) {
-Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+private fun QuickRow(
+    q: Quick,
+    stats: Pair<Long, Int>?,
+    binary: Boolean,
+    first: Boolean,
+    last: Boolean,
+    onClick: () -> Unit
+) {
+    GroupedRow(first, last, onClick, 54.dp) {
         Icon(q.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
@@ -1848,7 +1835,6 @@ Row(
             }
         }
     }
-}
 }
 
 @Composable
