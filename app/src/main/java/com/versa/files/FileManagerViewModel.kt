@@ -78,6 +78,8 @@ class FileManagerViewModel : ViewModel() {
         private set
     var taskDetail by mutableStateOf("")
         private set
+    var taskCount by mutableStateOf("")
+        private set
     var taskCancellable by mutableStateOf(false)
         private set
     var loading by mutableStateOf(false)
@@ -1127,22 +1129,31 @@ class FileManagerViewModel : ViewModel() {
             undoAction = null
             taskProgress = null
             taskDetail = ""
+            taskCount = ""
             taskCancellable = progress != null
             val poller = launch {
                 var tick = 0
                 while (isActive) {
                     if (progress != null) {
                         val total = progress.total
+                        val itemsTotal = progress.itemsTotal
                         taskProgress = if (total > 0) {
                             (progress.done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                        } else if (itemsTotal > 0) {
+                            (progress.itemsDone.toFloat() / itemsTotal.toFloat()).coerceIn(0f, 1f)
                         } else {
                             null
+                        }
+                        taskCount = if (itemsTotal > 0) {
+                            "${minOf(progress.itemsDone, itemsTotal)} of $itemsTotal ${progress.unit}"
+                        } else {
+                            ""
                         }
                         taskDetail = progress.current
                     }
                     if (taskHidden && tick % 5 == 0) {
                         appContext?.let {
-                            TaskNotifier.update(it, label, taskProgress, taskDetail, taskCancellable)
+                            TaskNotifier.update(it, label, taskProgress, notificationDetail(), taskCancellable)
                         }
                     }
                     tick++
@@ -1231,29 +1242,62 @@ class FileManagerViewModel : ViewModel() {
     }
 
     /** Runs on a background thread. Sets undoAction when the delete can be undone. */
-    private fun deleteWork(files: List<File>, permanent: Boolean): String {
+    private fun deleteWork(files: List<File>, permanent: Boolean, p: TaskProgress? = null): String {
         val t = trash
         val sm = staging
+        if (p != null) {
+            p.total = files.size.toLong()
+            p.itemsTotal = files.size
+            p.unit = "items"
+        }
+        fun live() = p == null || !p.cancelled
+        fun step(f: File) {
+            p?.current = f.name
+            p?.add(1)
+            p?.itemDone()
+        }
         if (!permanent && settings.trashEnabled && t != null) {
-            val entries = t.trash(files)
+            val entries = files.asSequence()
+                .takeWhile { live() }
+                .map { f ->
+                    val r = t.trash(listOf(f))
+                    step(f)
+                    r
+                }
+                .toList().flatten()
             undoAction = { restoreEntries(t, entries) }
-            return "Moved ${files.size} item(s) to trash"
+            return "Moved ${if (p != null) p.itemsDone else files.size} item(s) to trash"
         }
         val primary = Environment.getExternalStorageDirectory().absolutePath
         val stageable = if (sm != null) files.filter { it.absolutePath.startsWith(primary) } else emptyList()
         val direct = files.filter { it !in stageable }
-        val entries = if (sm != null && stageable.isNotEmpty()) sm.trash(stageable) else emptyList()
-        direct.forEach { it.deleteRecursively() }
+        val entries = if (sm != null && stageable.isNotEmpty()) {
+            stageable.asSequence()
+                .takeWhile { live() }
+                .map { f ->
+                    val r = sm.trash(listOf(f))
+                    step(f)
+                    r
+                }
+                .toList().flatten()
+        } else {
+            emptyList()
+        }
+        direct.asSequence().takeWhile { live() }.forEach { f ->
+            f.deleteRecursively()
+            step(f)
+        }
+        val n = if (p != null) p.itemsDone else files.size
         if (sm != null && entries.isNotEmpty()) {
-            val p = PendingDelete(
+            val pending = PendingDelete(
                 restore = { entries.forEach { sm.restore(it) } },
                 commit = { entries.forEach { sm.purge(it) } }
             )
-            registerPending(p)
-            undoAction = { undoPending(p) }
-            return "Deleted ${files.size} item(s)"
+            registerPending(pending)
+            undoAction = { undoPending(pending) }
+            return "Deleted $n item(s)"
         }
-        return "Deleted ${files.size} item(s) permanently"
+        return "Deleted $n item(s) permanently"
     }
 
     /** Removes trash entries but keeps them aside for a few seconds so Undo works. */
@@ -1313,6 +1357,7 @@ class FileManagerViewModel : ViewModel() {
         val p = TaskProgress()
         runTask(if (cb.move) "Moving…" else "Copying…", progress = p) {
             p.total = cb.files.sumOf { FileOps.totalSize(it) }
+            p.itemsTotal = cb.files.sumOf { FileOps.countFiles(it) }
             var done = 0
             var skipped = 0
             val created = ArrayList<File>()
@@ -1334,7 +1379,8 @@ class FileManagerViewModel : ViewModel() {
     fun delete(files: List<File>, permanent: Boolean) {
         selected = emptySet()
         val toTrash = !permanent && settings.trashEnabled
-        runTask(if (toTrash) "Moving to trash…" else "Deleting…") { deleteWork(files, permanent) }
+        val p = TaskProgress()
+        runTask(if (toTrash) "Moving to trash…" else "Deleting…", progress = p) { deleteWork(files, permanent, p) }
     }
 
     fun rename(file: File, newName: String) {
@@ -1448,7 +1494,17 @@ class FileManagerViewModel : ViewModel() {
         taskHidden = true
         TaskNotifier.cancelHook = { requestCancelTask() }
         TaskNotifier.start(ctx, label)
-        TaskNotifier.update(ctx, label, taskProgress, taskDetail, taskCancellable)
+        TaskNotifier.update(ctx, label, taskProgress, notificationDetail(), taskCancellable)
+    }
+
+    private fun notificationDetail(): String =
+        listOf(taskCount, taskDetail).filter { it.isNotEmpty() }.joinToString(" · ")
+
+    /** Brings the progress card back after it was hidden. */
+    fun showTask() {
+        if (!taskHidden) return
+        taskHidden = false
+        appContext?.let { TaskNotifier.stop(it) }
     }
 
     // ---------- encryption ----------
@@ -1460,11 +1516,13 @@ class FileManagerViewModel : ViewModel() {
             val list = files.filter { it.isFile }
             if (list.isEmpty()) throw IllegalArgumentException("Select files (compress folders first)")
             p.total = list.sumOf { it.length() }
+            p.itemsTotal = list.size
             for (f in list) {
                 val parent = f.parentFile ?: throw IllegalStateException("No parent folder")
                 val out = FileOps.uniqueFile(parent, f.name + ".vfenc")
                 try {
                     Crypto.encrypt(f, out, password, p)
+                    p.itemDone()
                 } catch (e: Throwable) {
                     out.delete()
                     throw e
@@ -1486,7 +1544,9 @@ class FileManagerViewModel : ViewModel() {
             val base = if (file.name.endsWith(".vfenc")) file.name.removeSuffix(".vfenc") else file.name + ".decrypted"
             val out = FileOps.uniqueFile(parent, base)
             try {
+                p.itemsTotal = 1
                 Crypto.decrypt(file, out, password, p)
+                p.itemDone()
             } catch (e: Throwable) {
                 out.delete()
                 throw e
@@ -1726,9 +1786,10 @@ class FileManagerViewModel : ViewModel() {
         val victims = dupSelected.map { File(it) }
         if (victims.isEmpty()) return
         dupSelected = emptySet()
-        runTask("Deleting duplicates…") {
-            val msg = deleteWork(victims, false)
-            val gone = victims.map { it.absolutePath }.toSet()
+        val p = TaskProgress()
+        runTask("Deleting duplicates…", progress = p) {
+            val msg = deleteWork(victims, false, p)
+            val gone = victims.filter { !it.exists() }.map { it.absolutePath }.toSet()
             dupGroups = dupGroups
                 .map { g -> g.copy(files = g.files.filter { it.absolutePath !in gone }) }
                 .filter { it.files.size > 1 }
@@ -1780,9 +1841,10 @@ class FileManagerViewModel : ViewModel() {
         val victims = cleanSelected.map { File(it) }
         if (victims.isEmpty()) return
         cleanSelected = emptySet()
-        runTask("Cleaning…") {
-            val msg = deleteWork(victims, false)
-            val gone = victims.map { it.absolutePath }.toSet()
+        val p = TaskProgress()
+        runTask("Cleaning…", progress = p) {
+            val msg = deleteWork(victims, false, p)
+            val gone = victims.filter { !it.exists() }.map { it.absolutePath }.toSet()
             cleanGroups = cleanGroups
                 .map { g -> g.copy(files = g.files.filter { it.file.absolutePath !in gone }) }
                 .filter { it.files.isNotEmpty() }
@@ -1838,6 +1900,7 @@ class FileManagerViewModel : ViewModel() {
             val safe = (app.label + "_" + app.version).replace(Regex("[^A-Za-z0-9._-]"), "_")
             val sources = listOf(File(app.apkPath)) + app.splits.map { File(it) }
             p.total = sources.sumOf { it.length() }
+            p.itemsTotal = sources.size
             if (sources.size == 1) {
                 val target = FileOps.uniqueFile(outDir, "$safe.apk")
                 FileOps.copyFileTo(sources[0], target, p)

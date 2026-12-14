@@ -320,9 +320,17 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
             androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
         ) { }
         active.busy?.let {
-            if (!active.taskHidden) {
+            if (active.taskHidden) {
+                TaskPill(
+                    it, active.taskProgress, active.taskCount,
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 88.dp)
+                ) { active.showTask() }
+            } else {
                 BusyOverlay(
-                    it, active.taskProgress, active.taskDetail, active.taskCancellable,
+                    it, active.taskProgress, active.taskCount, active.taskDetail, active.taskCancellable,
                     onHide = {
                         if (android.os.Build.VERSION.SDK_INT >= 33 &&
                             androidx.core.content.ContextCompat.checkSelfPermission(
@@ -1371,10 +1379,59 @@ private fun InfoLine(label: String, value: String, onClick: (() -> Unit)? = null
     }
 }
 
+/** The small chip shown while the progress card is hidden. Tap it to bring the card back. */
+@Composable
+private fun TaskPill(
+    label: String,
+    progress: Float?,
+    count: String,
+    modifier: Modifier,
+    onShow: () -> Unit
+) {
+    val shape = RoundedCornerShape(28.dp)
+    Surface(
+        modifier = modifier
+            .padding(horizontal = 16.dp)
+            .clip(shape)
+            .clickable(onClick = onShow),
+        shape = shape,
+        color = MaterialTheme.colorScheme.secondaryContainer
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (progress != null) {
+                CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
+            } else {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                val info = listOfNotNull(
+                    progress?.let { "${(it * 100).toInt()}%" },
+                    count.takeIf { it.isNotEmpty() }
+                ).joinToString(" · ")
+                if (info.isNotEmpty()) {
+                    Text(
+                        info,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                    )
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Text("Show", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
 @Composable
 private fun BusyOverlay(
     text: String,
     progress: Float?,
+    count: String,
     detail: String,
     cancellable: Boolean,
     onHide: () -> Unit,
@@ -1402,9 +1459,29 @@ private fun BusyOverlay(
                 if (progress != null) {
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
-                    Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            "${(progress * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        if (count.isNotEmpty()) {
+                            Text(
+                                count,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 } else {
                     CircularProgressIndicator()
+                    if (count.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            count,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 if (detail.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))

@@ -58,6 +58,7 @@ private class SevenExtractCallback(
     override fun prepareOperation(extractAskMode: ExtractAskMode?) {}
 
     override fun setOperationResult(extractOperationResult: ExtractOperationResult?) {
+        if (out != null) p?.itemDone()
         closeOut()
     }
 
@@ -187,6 +188,7 @@ class ArchiveSession(private val archive: File) {
 
         val chosen = raw.filter { wanted(it.path) }
         p?.total = chosen.filter { !it.isDir }.sumOf { it.size }
+        p?.itemsTotal = chosen.count { !it.isDir }
 
         if (zipMode) {
             ZipFile(archive).use { zf ->
@@ -214,6 +216,7 @@ class ArchiveSession(private val archive: File) {
                                 }
                             }
                         }
+                        p?.itemDone()
                     }
                 }
             }

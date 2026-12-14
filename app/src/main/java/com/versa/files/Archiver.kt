@@ -21,6 +21,7 @@ object Archiver {
         val flatten = format == ArchiveFormat.LOVE
         val entries = collect(sources, flatten, out)
         p?.total = entries.filter { it.first.isFile }.sumOf { it.first.length() }
+        p?.itemsTotal = entries.count { it.first.isFile }
         when (format) {
             ArchiveFormat.SEVEN_Z -> writeSevenZ(entries, out, p)
             else -> writeZip(entries, out, p)
@@ -68,6 +69,7 @@ object Archiver {
                         }
                     }
                     zos.closeEntry()
+                    p?.itemDone()
                 }
             }
         }
@@ -93,6 +95,7 @@ object Archiver {
                     }
                 }
                 sz.closeArchiveEntry()
+                if (file.isFile) p?.itemDone()
             }
             sz.finish()
         }

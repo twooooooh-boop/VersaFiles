@@ -105,6 +105,21 @@ object TaskNotifier {
         post(ctx, ONGOING_ID, build(ctx, title, text, progress, true, cancellable))
     }
 
+    /** Removes the ongoing notification without a "done" message, when the card comes back. */
+    fun stop(ctx: Context) {
+        cancelHook = null
+        try {
+            ctx.stopService(Intent(ctx, TaskService::class.java))
+        } catch (e: Throwable) {
+            // ignore
+        }
+        try {
+            NotificationManagerCompat.from(ctx).cancel(ONGOING_ID)
+        } catch (e: Throwable) {
+            // ignore
+        }
+    }
+
     fun finish(ctx: Context, text: String) {
         cancelHook = null
         try {

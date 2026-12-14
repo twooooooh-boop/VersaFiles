@@ -138,6 +138,7 @@ object FileOps {
                 }
             }
             target.setLastModified(src.lastModified())
+            p?.itemDone()
         } catch (e: Throwable) {
             target.delete()
             throw e
@@ -151,6 +152,7 @@ object FileOps {
         val target = resolveTarget(src, destDir, mode)
         if (target == null) {
             p?.add(totalSize(src))
+            p?.items(countFiles(src))
             return null
         }
         if (src.isDirectory) {
@@ -168,12 +170,27 @@ object FileOps {
     }
 
     fun move(src: File, destDir: File, p: TaskProgress? = null, mode: Int = 0): File? {
-        if (src.parentFile?.canonicalPath == destDir.canonicalPath) return src
+        if (src.parentFile?.canonicalPath == destDir.canonicalPath) {
+            p?.add(totalSize(src))
+            p?.items(countFiles(src))
+            return src
+        }
         if (src.isDirectory && isInside(destDir, src)) {
             throw IllegalArgumentException("Cannot move a folder into itself")
         }
-        val target = resolveTarget(src, destDir, mode) ?: return null
-        if (src.renameTo(target)) return target
+        val target = resolveTarget(src, destDir, mode)
+        if (target == null) {
+            p?.add(totalSize(src))
+            p?.items(countFiles(src))
+            return null
+        }
+        val bytes = if (p != null) totalSize(src) else 0L
+        val files = if (p != null) countFiles(src) else 0
+        if (src.renameTo(target)) {
+            p?.add(bytes)
+            p?.items(files)
+            return target
+        }
         val copied = copy(src, destDir, p, 0)
         src.deleteRecursively()
         return copied
@@ -186,6 +203,9 @@ object FileOps {
         if (target.exists()) throw IllegalArgumentException("Name already exists")
         if (!file.renameTo(target)) throw IllegalStateException("Rename failed")
     }
+
+    fun countFiles(f: File): Int =
+        if (f.isDirectory) f.walkTopDown().count { it.isFile } else 1
 
     fun totalSize(f: File): Long =
         if (f.isDirectory) f.walkTopDown().filter { it.isFile }.sumOf { it.length() } else f.length()
