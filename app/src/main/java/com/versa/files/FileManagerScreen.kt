@@ -3,13 +3,15 @@ package com.versa.files
 import android.os.Environment
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -228,19 +230,17 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
             transitionSpec = {
                 val pop = targetState == Page.FILES ||
                     (targetState == Page.SETTINGS && initialState != Page.FILES)
-                val enter = if (pop) {
-                    slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it / 4 } +
-                        fadeIn(tween(220))
+                val ease = FastOutSlowInEasing
+                val t = if (pop) {
+                    // The page underneath is already solid; the leaving page sinks and fades away
+                    EnterTransition.None togetherWith
+                        (slideOutVertically(tween(260, easing = ease)) { it / 5 } + fadeOut(tween(220)))
                 } else {
-                    slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { it }
+                    // The old page stays solid behind while the new one rises and fades in
+                    (slideInVertically(tween(320, easing = ease)) { it / 5 } + fadeIn(tween(260))) togetherWith
+                        ExitTransition.None
                 }
-                val exit = if (pop) {
-                    slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it }
-                } else {
-                    slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it / 4 } +
-                        fadeOut(tween(220))
-                }
-                (enter togetherWith exit).apply { targetContentZIndex = if (pop) 0f else 1f }
+                t.apply { targetContentZIndex = if (pop) 0f else 1f }
             },
             label = "page"
         ) { page ->
@@ -959,12 +959,9 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                 targetState = NavFrame(liveKey, liveDepth),
                 modifier = Modifier.fillMaxSize(),
                 transitionSpec = {
-                    val sign = if (targetState.depth >= initialState.depth) 1 else -1
-                    val enter = slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it * sign / 5 } +
+                    val enter = slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 12 } +
                         fadeIn(tween(220, delayMillis = 60))
-                    val exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -it * sign / 5 } +
-                        fadeOut(tween(140))
-                    enter togetherWith exit
+                    enter togetherWith fadeOut(tween(140))
                 },
                 label = "folder"
             ) { frame ->
