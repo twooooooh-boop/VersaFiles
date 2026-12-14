@@ -4,7 +4,6 @@ import android.os.Environment
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -236,9 +235,10 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                     EnterTransition.None togetherWith
                         (slideOutVertically(tween(260, easing = ease)) { it / 5 } + fadeOut(tween(220)))
                 } else {
-                    // The old page stays solid behind while the new one rises and fades in
+                    // The old page must stay on screen while the new one rises and fades in. With no exit
+                    // animation Compose drops it instantly, so it gets one that is visually opaque (0.999 alpha).
                     (slideInVertically(tween(320, easing = ease)) { it / 5 } + fadeIn(tween(260))) togetherWith
-                        ExitTransition.None
+                        fadeOut(tween(340), targetAlpha = 0.999f)
                 }
                 t.apply { targetContentZIndex = if (pop) 0f else 1f }
             },
