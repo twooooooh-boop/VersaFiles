@@ -95,6 +95,10 @@ class FileManagerViewModel : ViewModel() {
     var message by mutableStateOf<UiMessage?>(null)
         private set
     var page by mutableStateOf(Page.FILES)
+
+    /** Where the Settings page was scrolled to, kept here so opening a sub page and coming back lands on the same spot. */
+    var settingsScroll = androidx.compose.foundation.ScrollState(0)
+        private set
     private var returnToSettings = false
         private set
     var viewer by mutableStateOf<ViewerState?>(null)
@@ -1680,6 +1684,7 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun openSettings() {
+        settingsScroll = androidx.compose.foundation.ScrollState(0)
         page = Page.SETTINGS
     }
 

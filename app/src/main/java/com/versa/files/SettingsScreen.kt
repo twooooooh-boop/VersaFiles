@@ -314,7 +314,7 @@ fun SettingsScreen(vm: FileManagerViewModel) {
             Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(vm.settingsScroll)
         ) {
             var query by remember { mutableStateOf("") }
             val entries = listOf(

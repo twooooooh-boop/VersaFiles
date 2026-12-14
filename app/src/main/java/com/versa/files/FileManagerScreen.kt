@@ -2,6 +2,15 @@ package com.versa.files
 
 import android.os.Environment
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -164,6 +173,12 @@ private fun categoryColor(c: Category): Color = when (c) {
     Category.ARCHIVES -> Color(0xFFF9A825)
 }
 
+/** Identifies one folder/category/home view for the slide transition; depth tells forward from backward. */
+private data class NavFrame(val key: String, val depth: Int)
+
+/** What a view showed, kept so it can slide out with its own content instead of the new folder's. */
+private class NavSnap(val dir: File?, val cat: Category?, val items: List<FileItem>, val loading: Boolean)
+
 @Composable
 fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
     val context = LocalContext.current
@@ -207,19 +222,41 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 key(tabs.active) { FilesContent(active, tabs) }
             }
         }
-        when (active.page) {
-            Page.TRASH -> TrashScreen(active)
-            Page.ANALYZER -> AnalyzerScreen(active)
-            Page.DUPLICATES -> DuplicatesScreen(active)
-            Page.CLEANER -> CleanerScreen(active)
-            Page.CACHE -> CacheScreen(active)
-            Page.APPS -> AppsScreen(active)
-            Page.SHARE -> ShareScreen(active)
-            Page.ARCHIVE -> ArchiveScreen(active)
-            Page.ASSOCIATIONS -> AssociationsScreen(active)
-            Page.SEARCH -> {}
-            Page.SETTINGS -> SettingsScreen(active)
-            Page.FILES -> {}
+        AnimatedContent(
+            targetState = if (active.page == Page.SEARCH) Page.FILES else active.page,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                val pop = targetState == Page.FILES ||
+                    (targetState == Page.SETTINGS && initialState != Page.FILES)
+                val enter = if (pop) {
+                    slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it / 4 } +
+                        fadeIn(tween(220))
+                } else {
+                    slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { it }
+                }
+                val exit = if (pop) {
+                    slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it }
+                } else {
+                    slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it / 4 } +
+                        fadeOut(tween(220))
+                }
+                (enter togetherWith exit).apply { targetContentZIndex = if (pop) 0f else 1f }
+            },
+            label = "page"
+        ) { page ->
+            when (page) {
+                Page.TRASH -> TrashScreen(active)
+                Page.ANALYZER -> AnalyzerScreen(active)
+                Page.DUPLICATES -> DuplicatesScreen(active)
+                Page.CLEANER -> CleanerScreen(active)
+                Page.CACHE -> CacheScreen(active)
+                Page.APPS -> AppsScreen(active)
+                Page.SHARE -> ShareScreen(active)
+                Page.ARCHIVE -> ArchiveScreen(active)
+                Page.ASSOCIATIONS -> AssociationsScreen(active)
+                Page.SETTINGS -> SettingsScreen(active)
+                Page.SEARCH, Page.FILES -> Box(Modifier.fillMaxSize())
+            }
         }
         active.editing?.let { f ->
             TextEditor(
@@ -724,7 +761,9 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                     .focusRequester(focus)
                             )
                         } else {
-                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Crossfade(targetState = title, animationSpec = tween(200), label = "title") { t ->
+                                Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     },
                     navigationIcon = {
@@ -906,7 +945,38 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
             } + (if (vm.searching) "|search" else "")
             if (vm.page == Page.SEARCH) {
                 SearchBody(vm)
-            } else if (dir == null && cat == null) {
+            } else {
+            val liveKey = locKey
+            val liveDir = dir
+            val liveCat = cat
+            val liveDepth = when {
+                liveCat != null -> 1 + (vm.categoryDir?.absolutePath?.count { it == '/' } ?: 0)
+                liveDir != null -> 1 + liveDir.absolutePath.count { it == '/' }
+                else -> 0
+            } + (if (vm.searching) 1 else 0)
+            val frozen = remember { LinkedHashMap<String, NavSnap>(8, 0.75f, true) }
+            AnimatedContent(
+                targetState = NavFrame(liveKey, liveDepth),
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    val sign = if (targetState.depth >= initialState.depth) 1 else -1
+                    val enter = slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it * sign / 5 } +
+                        fadeIn(tween(220, delayMillis = 60))
+                    val exit = slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -it * sign / 5 } +
+                        fadeOut(tween(140))
+                    enter togetherWith exit
+                },
+                label = "folder"
+            ) { frame ->
+            val snap = if (frame.key == liveKey) {
+                NavSnap(liveDir, liveCat, vm.items, vm.loading).also { frozen[frame.key] = it }
+            } else {
+                frozen[frame.key] ?: NavSnap(liveDir, liveCat, vm.items, vm.loading)
+            }
+            val dir = snap.dir
+            val cat = snap.cat
+            val locKey = frame.key
+            if (dir == null && cat == null) {
                 HomeContent(vm, roots) { item ->
                     if (vm.selected.isNotEmpty()) vm.toggleSelect(item.path)
                     else vm.openFileFlow(item, vm.recent)
@@ -930,10 +1000,10 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                     if (vm.searching) {
                         SearchFilters(vm)
                     }
-                    if (vm.items.isEmpty()) {
+                    if (snap.items.isEmpty()) {
 Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         Box(Modifier.fillMaxWidth().padding(top = 120.dp), contentAlignment = Alignment.TopCenter) {
-                            if (vm.loading) {
+                            if (snap.loading) {
                                 CircularProgressIndicator()
                             } else {
                                 Text(
@@ -965,7 +1035,7 @@ Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             }
                         }
                         LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                            items(vm.items, key = { it.path }) { item ->
+                            items(snap.items, key = { it.path }) { item ->
                                 WithDivider(Modifier.animateItem(), start = (when (settings.thumbSize) { 0 -> 36.dp; 2 -> 56.dp; else -> 44.dp } + 32.dp)) {
 FileRow(
                                     item = item,
@@ -1010,7 +1080,7 @@ FileRow(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(8.dp)
                         ) {
-                            gridItems(vm.items, key = { it.path }) { item ->
+                            gridItems(snap.items, key = { it.path }) { item ->
                                 FileCell(
                                     item = item,
                                     selected = item.path in vm.selected,
@@ -1027,6 +1097,8 @@ FileRow(
                     }
                 }
                 }
+            }
+            }
             }
         }
     }
