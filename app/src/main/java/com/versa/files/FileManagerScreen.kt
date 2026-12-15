@@ -857,7 +857,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                             leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null) },
                                             onClick = {
                                                 menuOpen = false
-                                                vm.setCatSort(s)
+                                                vm.changeCatSort(s)
                                             }
                                         )
                                     }

@@ -743,7 +743,7 @@ class FileManagerViewModel : ViewModel() {
     var catAscending by mutableStateOf(false)
         private set
 
-    fun setCatSort(s: SortBy) {
+    fun changeCatSort(s: SortBy) {
         val cur = catSort ?: SortBy.DATE
         val curAsc = if (catSort == null) false else catAscending
         if (cur == s) {
@@ -1789,7 +1789,7 @@ class FileManagerViewModel : ViewModel() {
         }
     }
 
-    fun setTrashSort(s: TrashSort) {
+    fun changeTrashSort(s: TrashSort) {
         if (trashSort == s) {
             trashSortAsc = !trashSortAsc
         } else {
@@ -1979,7 +1979,7 @@ class FileManagerViewModel : ViewModel() {
         }
     }
 
-    fun setAppSort(s: AppSort) {
+    fun changeAppSort(s: AppSort) {
         if (appSort == s) {
             appSortAsc = !appSortAsc
         } else {

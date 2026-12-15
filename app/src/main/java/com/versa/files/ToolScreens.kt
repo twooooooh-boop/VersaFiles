@@ -115,7 +115,7 @@ fun TrashScreen(vm: FileManagerViewModel) {
                                         text = { Text("Sort by ${s.label.lowercase()}$arrow") },
                                         onClick = {
                                             sortOpen = false
-                                            vm.setTrashSort(s)
+                                            vm.changeTrashSort(s)
                                         }
                                     )
                                 }
@@ -639,7 +639,7 @@ fun AppsScreen(vm: FileManagerViewModel) {
                                                 }
                                             }
                                         } else {
-                                            vm.setAppSort(s)
+                                            vm.changeAppSort(s)
                                         }
                                     }
                                 )
