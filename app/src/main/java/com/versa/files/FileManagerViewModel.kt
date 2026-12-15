@@ -67,11 +67,17 @@ class FileManagerViewModel : ViewModel() {
         private set
     var viewMode by mutableStateOf(ViewMode.LIST)
         private set
-    var catViewMode by mutableStateOf(ViewMode.GRID)
+    /** Every category (Images, Videos, ...) keeps its own list or grid choice, separate from folders. */
+    var catViewModes by mutableStateOf<Map<Category, ViewMode>>(emptyMap())
         private set
 
-    /** Category screens (Images, Videos, ...) keep their own view mode, separate from normal folders. */
-    val activeViewMode: ViewMode get() = if (category != null) catViewMode else viewMode
+    fun viewModeOf(c: Category): ViewMode = catViewModes[c] ?: ViewMode.GRID
+
+    /** The mode every category uses, or null when they differ. */
+    val catViewModeAll: ViewMode?
+        get() = Category.entries.map { viewModeOf(it) }.distinct().singleOrNull()
+
+    val activeViewMode: ViewMode get() = category?.let { viewModeOf(it) } ?: viewMode
     var busy by mutableStateOf<String?>(null)
         private set
     var taskProgress by mutableStateOf<Float?>(null)
@@ -161,6 +167,14 @@ class FileManagerViewModel : ViewModel() {
     var showSystemApps by mutableStateOf(false)
         private set
     var appQuery by mutableStateOf("")
+        private set
+    var appSort by mutableStateOf(AppSort.NAME)
+        private set
+    var appSortAsc by mutableStateOf(true)
+        private set
+    var appStats by mutableStateOf<Map<String, AppStats>>(emptyMap())
+        private set
+    var appStatsLoading by mutableStateOf(false)
         private set
     var archiveFile by mutableStateOf<File?>(null)
         private set
@@ -267,7 +281,7 @@ class FileManagerViewModel : ViewModel() {
         ascending = p.ascending
         showHidden = p.showHidden
         viewMode = if (p.gridView) ViewMode.GRID else ViewMode.LIST
-        catViewMode = if (p.catGridView) ViewMode.GRID else ViewMode.LIST
+        catViewModes = Category.entries.associateWith { if (p.catGrid(it)) ViewMode.GRID else ViewMode.LIST }
         recentSearches = p.recentSearches
         if (!SharedState.loaded) {
             SharedState.loaded = true
@@ -564,6 +578,8 @@ class FileManagerViewModel : ViewModel() {
         val asc = ascending
         val hidden = showHidden
         val first = settings.foldersFirst
+        val cSort = catSort
+        val cAsc = catAscending
         val ctx = appContext
         loadJob = launchSafe {
             loading = true
@@ -571,10 +587,15 @@ class FileManagerViewModel : ViewModel() {
             val searchOn = q.isNotBlank() || kinds.isNotEmpty()
             val result: List<FileItem> = withContext(Dispatchers.IO) {
                 if (cat != null) {
-                    if (ctx == null) emptyList()
-                    else if (cat.byFolder && catDir == null) Categories.folders(ctx, cat, hidden)
-                    else if (cat.byFolder && catDir != null) Categories.inFolder(ctx, cat, catDir, hidden)
-                    else Categories.query(ctx, cat, hidden)
+                    if (ctx == null) {
+                        emptyList()
+                    } else {
+                        val raw =
+                            if (cat.byFolder && catDir == null) Categories.folders(ctx, cat, hidden)
+                            else if (cat.byFolder && catDir != null) Categories.inFolder(ctx, cat, catDir, hidden)
+                            else Categories.query(ctx, cat, hidden)
+                        if (cSort == null) raw else FileOps.sortItems(raw, cSort, cAsc, first)
+                    }
                 } else if (dir == null) {
                     emptyList()
                 } else if (!searchOn) {
@@ -586,7 +607,35 @@ class FileManagerViewModel : ViewModel() {
             }
             items = result
             loading = false
+            if (cat == null && dir != null && !searchOn && (sort == SortBy.SIZE || sort == SortBy.COUNT)) {
+                enrichFolders(result, sort, asc, first)
+            }
         }
+    }
+
+    /**
+     * The folder list shows straight away; then folder sizes (or counts) are worked out one folder at a time
+     * and the list is sorted again as they come in.
+     */
+    private suspend fun enrichFolders(base: List<FileItem>, sort: SortBy, asc: Boolean, first: Boolean) {
+        if (base.none { it.isDir }) return
+        val done = HashMap<String, FileItem>()
+        var lastPush = System.currentTimeMillis()
+        for (f in base) {
+            if (!f.isDir) continue
+            val updated = withContext(Dispatchers.IO) {
+                val n = f.file.list()?.size ?: 0
+                if (sort == SortBy.SIZE) f.copy(childCount = n, dirSize = FolderSizes.of(f.file) { isActive })
+                else f.copy(childCount = n)
+            }
+            done[f.path] = updated
+            val now = System.currentTimeMillis()
+            if (now - lastPush > 400L) {
+                lastPush = now
+                items = FileOps.sortItems(base.map { done[it.path] ?: it }, sort, asc, first)
+            }
+        }
+        items = FileOps.sortItems(base.map { done[it.path] ?: it }, sort, asc, first)
     }
 
     fun back() {
@@ -681,6 +730,24 @@ class FileManagerViewModel : ViewModel() {
         refresh()
     }
 
+    /** Sort for category screens. Null keeps their default of newest first. Not saved. */
+    var catSort by mutableStateOf<SortBy?>(null)
+        private set
+    var catAscending by mutableStateOf(false)
+        private set
+
+    fun setCatSort(s: SortBy) {
+        val cur = catSort ?: SortBy.DATE
+        val curAsc = if (catSort == null) false else catAscending
+        if (cur == s) {
+            catAscending = !curAsc
+        } else {
+            catAscending = s == SortBy.NAME || s == SortBy.TYPE
+        }
+        catSort = s
+        refresh()
+    }
+
     fun toggleHidden() {
         showHidden = !showHidden
         prefs?.showHidden = showHidden
@@ -688,16 +755,23 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun toggleView() {
-        if (category != null) {
-            changeCatViewMode(if (catViewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST)
+        val c = category
+        if (c != null) {
+            changeCatViewMode(c, if (viewModeOf(c) == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST)
         } else {
             changeViewMode(if (viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST)
         }
     }
 
-    fun changeCatViewMode(mode: ViewMode) {
-        catViewMode = mode
-        prefs?.catGridView = mode == ViewMode.GRID
+    fun changeCatViewMode(c: Category, mode: ViewMode) {
+        catViewModes = catViewModes + (c to mode)
+        prefs?.setCatGrid(c, mode == ViewMode.GRID)
+    }
+
+    /** Settings: one choice for every category at once. */
+    fun changeAllCatViewMode(mode: ViewMode) {
+        catViewModes = Category.entries.associateWith { mode }
+        Category.entries.forEach { prefs?.setCatGrid(it, mode == ViewMode.GRID) }
     }
 
     fun changeViewMode(mode: ViewMode) {
@@ -1883,6 +1957,30 @@ class FileManagerViewModel : ViewModel() {
                 }
             }
             appsLoading = false
+            if (appSort.needsStats) loadAppStats()
+        }
+    }
+
+    fun setAppSort(s: AppSort) {
+        if (appSort == s) {
+            appSortAsc = !appSortAsc
+        } else {
+            appSort = s
+            // Names read best A to Z, everything else biggest or newest first
+            appSortAsc = s == AppSort.NAME
+        }
+        if (s.needsStats && appStats.isEmpty()) loadAppStats()
+    }
+
+    fun loadAppStats() {
+        val ctx = appContext ?: return
+        if (appStatsLoading || !AppsRepo.hasUsageAccess(ctx)) return
+        val pkgs = apps.map { it.pkg }
+        if (pkgs.isEmpty()) return
+        appStatsLoading = true
+        launchSafe {
+            appStats = withContext(Dispatchers.IO) { AppsRepo.stats(ctx, pkgs) }
+            appStatsLoading = false
         }
     }
 

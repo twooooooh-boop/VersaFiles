@@ -7,7 +7,7 @@ import java.util.Date
 import java.util.Locale
 
 enum class SortBy(val label: String) {
-    NAME("name"), SIZE("size"), DATE("date"), TYPE("type")
+    NAME("name"), SIZE("size"), DATE("date"), TYPE("type"), COUNT("count")
 }
 
 enum class ViewMode { LIST, GRID }
@@ -26,8 +26,18 @@ data class FileItem(
     val kind: FileKind,
     val mediaCount: Int = -1,
     val cover: FileItem? = null,
-    val badge: FileKind? = null
+    val badge: FileKind? = null,
+    /** Whole folder size including everything inside it; -1 until it has been calculated. */
+    val dirSize: Long = -1L,
+    /** Number of entries directly inside a folder; -1 until counted. */
+    val childCount: Int = -1
 )
+
+/** What "sort by size" compares: a folder counts as everything inside it. */
+val FileItem.sortSize: Long get() = if (isDir) maxOf(dirSize, 0L) else size
+
+/** What "sort by count" compares: entries inside a folder (files count as -1). */
+val FileItem.sortCount: Int get() = if (!isDir) -1 else if (mediaCount >= 0) mediaCount else childCount
 
 /** Everything the archive viewer can open (zip based formats and real archives). */
 val archiveBrowseExts = setOf(

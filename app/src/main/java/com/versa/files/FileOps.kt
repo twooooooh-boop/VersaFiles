@@ -23,6 +23,41 @@ fun storageRoots(context: Context): List<StorageRoot> {
     return list
 }
 
+/** Whole-folder sizes for "sort by size". Results are kept for a minute so going back is instant. */
+object FolderSizes {
+    private class Entry(val size: Long, val at: Long)
+
+    private val cache = HashMap<String, Entry>()
+
+    fun of(dir: File, active: () -> Boolean): Long {
+        val now = System.currentTimeMillis()
+        synchronized(cache) {
+            val hit = cache[dir.absolutePath]
+            if (hit != null && now - hit.at < 60_000L) return hit.size
+        }
+        var total = 0L
+        val pending = ArrayList<File>()
+        pending.add(dir)
+        while (pending.isNotEmpty()) {
+            if (!active()) return total
+            val d = pending.removeAt(pending.lastIndex)
+            val children = d.listFiles() ?: continue
+            for (c in children) {
+                if (c.isDirectory) {
+                    if (!java.nio.file.Files.isSymbolicLink(c.toPath())) pending.add(c)
+                } else {
+                    total += c.length()
+                }
+            }
+        }
+        synchronized(cache) {
+            if (cache.size > 2000) cache.clear()
+            cache[dir.absolutePath] = Entry(total, now)
+        }
+        return total
+    }
+}
+
 object FileOps {
 
     fun cleanName(name: String): String = name.replace('/', '_').trim()
@@ -43,7 +78,31 @@ object FileOps {
         val base = Comparator<FileItem> { a, b -> naturalCompare(a.nameKey, b.nameKey) }
         val cmp: Comparator<FileItem> = when (sort) {
             SortBy.NAME -> base
-            SortBy.SIZE -> compareBy<FileItem> { it.size }.then(base)
+            SortBy.SIZE -> compareBy<FileItem> { it.sortSize }.then(base)
+            SortBy.COUNT -> compareBy<FileItem> { it.sortCount }.then(base)
+            SortBy.DATE -> compareBy<FileItem> { it.modified }.then(base)
+            SortBy.TYPE -> compareBy<FileItem> { it.nameKey.substringAfterLast('.', "") }.then(base)
+        }
+        val ordered = if (ascending) cmp else cmp.reversed()
+        return if (foldersFirst) {
+            items.sortedWith(compareByDescending<FileItem> { it.isDir }.then(ordered))
+        } else {
+            items.sortedWith(ordered)
+        }
+    }
+
+    /** Sorts an already loaded list, for screens that do not list a folder (the categories). */
+    fun sortItems(
+        items: List<FileItem>,
+        sort: SortBy,
+        ascending: Boolean,
+        foldersFirst: Boolean = true
+    ): List<FileItem> {
+        val base = Comparator<FileItem> { a, b -> naturalCompare(a.nameKey, b.nameKey) }
+        val cmp: Comparator<FileItem> = when (sort) {
+            SortBy.NAME -> base
+            SortBy.SIZE -> compareBy<FileItem> { it.sortSize }.then(base)
+            SortBy.COUNT -> compareBy<FileItem> { it.sortCount }.then(base)
             SortBy.DATE -> compareBy<FileItem> { it.modified }.then(base)
             SortBy.TYPE -> compareBy<FileItem> { it.nameKey.substringAfterLast('.', "") }.then(base)
         }

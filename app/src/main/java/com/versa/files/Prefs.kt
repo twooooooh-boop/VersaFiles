@@ -40,6 +40,13 @@ class Prefs(context: Context) {
             sp.edit().putBoolean("grid_cat", value).apply()
         }
 
+    /** Each category keeps its own list or grid choice; the old shared setting is the starting value. */
+    fun catGrid(c: Category): Boolean = sp.getBoolean("grid_cat_" + c.name, catGridView)
+
+    fun setCatGrid(c: Category, grid: Boolean) {
+        sp.edit().putBoolean("grid_cat_" + c.name, grid).apply()
+    }
+
     var favorites: List<String>
         get() = (sp.getString("favs", "") ?: "").split("\n").filter { it.isNotBlank() }
         set(value) {

@@ -799,18 +799,74 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                 )
                             }
                         }
-                        if (cat != null && cat.byFolder) {
+                        if (cat != null) {
                             Box {
                                 IconButton(onClick = { menuOpen = true }) {
                                     Icon(Icons.Default.MoreVert, contentDescription = "Menu")
                                 }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    val catFolder = vm.categoryDir
+                                    if (cat.byFolder) {
+                                        DropdownMenuItem(
+                                            text = { Text("New folder") },
+                                            leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                dialog = UiDialog.NewFolder
+                                            }
+                                        )
+                                    }
+                                    // Only inside a real folder; the category's folder list has no single folder to open or share
+                                    if (cat.byFolder && catFolder != null) {
+                                        DropdownMenuItem(
+                                            text = { Text("New tab here") },
+                                            leadingIcon = { Icon(Icons.Default.Tab, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                tabs.addTab(catFolder)
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Share folder over Wi-Fi") },
+                                            leadingIcon = { Icon(Icons.Default.Wifi, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                vm.openShare(catFolder)
+                                            }
+                                        )
+                                    }
                                     DropdownMenuItem(
-                                        text = { Text("New folder") },
-                                        leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
+                                        text = { Text("Refresh") },
+                                        leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
                                         onClick = {
                                             menuOpen = false
-                                            dialog = UiDialog.NewFolder
+                                            vm.refresh()
+                                        }
+                                    )
+                                    HorizontalDivider()
+                                    // A folder list has no size or type to sort by
+                                    val sortOptions =
+                                        if (cat.byFolder && catFolder == null) listOf(SortBy.NAME, SortBy.DATE, SortBy.COUNT)
+                                        else SortBy.entries.filter { it != SortBy.COUNT }
+                                    val curSort = vm.catSort ?: SortBy.DATE
+                                    val curAsc = if (vm.catSort == null) false else vm.catAscending
+                                    sortOptions.forEach { s ->
+                                        val arrow = if (curSort == s) (if (curAsc) "  ↑" else "  ↓") else ""
+                                        DropdownMenuItem(
+                                            text = { Text("Sort by ${s.label}$arrow") },
+                                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                vm.setCatSort(s)
+                                            }
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text(if (vm.showHidden) "Hide hidden files" else "Show hidden files") },
+                                        onClick = {
+                                            menuOpen = false
+                                            vm.toggleHidden()
                                         }
                                     )
                                 }
@@ -871,7 +927,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                         }
                                     )
                                     HorizontalDivider()
-                                    SortBy.entries.forEach { s ->
+                                    SortBy.entries.filter { it != SortBy.COUNT || vm.items.any { f -> f.isDir } }.forEach { s ->
                                         val arrow = if (vm.sortBy == s) (if (vm.ascending) "  ↑" else "  ↓") else ""
                                         DropdownMenuItem(
                                             text = { Text("Sort by ${s.label}$arrow") },
@@ -1040,6 +1096,7 @@ FileRow(
                                     highlighted = item.path == vm.focusPath,
                                     
                                     showPath = showPath,
+                                    folderSize = snap.dir != null && vm.sortBy == SortBy.SIZE && !vm.searchActive,
                                     onClick = { onItemClick(item) },
                                     onLongClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1082,6 +1139,7 @@ FileRow(
                                     item = item,
                                     selected = item.path in vm.selected,
                                     highlighted = item.path == vm.focusPath,
+                                    folderSize = snap.dir != null && vm.sortBy == SortBy.SIZE && !vm.searchActive,
                                     modifier = Modifier.animateItem(),
                                     onClick = { onItemClick(item) },
                                     onLongClick = {
@@ -2180,6 +2238,7 @@ private fun FileRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     highlighted: Boolean = false,
+    folderSize: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val st = LocalSettings.current
@@ -2200,12 +2259,20 @@ private fun FileRow(
         if (item.mediaCount >= 0) value = item.mediaCount
         else if (item.isDir && value == null) value = Counts.count(item)
     }
-    val sub = remember(item, count, st.showSizes, st.showDates, st.binaryUnits, st.dateStyle) {
+    val sub = remember(item, count, folderSize, st.showSizes, st.showDates, st.binaryUnits, st.dateStyle) {
         val parts = ArrayList<String>(2)
         if (st.showSizes) {
             parts.add(
-                if (item.isDir) (count?.let { "$it items" } ?: "Folder")
-                else formatSize(item.size, st.binaryUnits)
+                if (item.isDir) {
+                    val c = count?.let { "$it items" } ?: "Folder"
+                    if (folderSize) {
+                        c + "  ·  " + (if (item.dirSize >= 0L) formatSize(item.dirSize, st.binaryUnits) else "…")
+                    } else {
+                        c
+                    }
+                } else {
+                    formatSize(item.size, st.binaryUnits)
+                }
             )
         }
         if (st.showDates) parts.add(formatDate(item.modified, st.dateStyle))
@@ -2260,6 +2327,7 @@ private fun FileRow(
 private fun FileCell(
     item: FileItem,
     selected: Boolean,
+    folderSize: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     highlighted: Boolean = false,
@@ -2295,5 +2363,13 @@ private fun FileCell(
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodySmall
         )
+        if (folderSize && item.isDir) {
+            Text(
+                if (item.dirSize >= 0L) formatSize(item.dirSize, st.binaryUnits) else "…",
+                maxLines = 1,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline
+            )
+        }
     }
 }

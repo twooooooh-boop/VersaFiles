@@ -418,9 +418,9 @@ fun SettingsScreen(vm: FileManagerViewModel) {
             }
                 },
                 SettingEntry("File list", "Category view (Images, Videos, Audio, ...) List Grid") {
-            LabelText("Category view (Images, Videos, Audio, ...)")
-            ChipRow(listOf("List", "Grid"), vm.catViewMode.ordinal) { i ->
-                vm.changeCatViewMode(ViewMode.entries[i])
+            LabelText("Category view for all (Images, Videos, Audio, ...)")
+            ChipRow(listOf("List", "Grid"), vm.catViewModeAll?.ordinal ?: -1) { i ->
+                vm.changeAllCatViewMode(ViewMode.entries[i])
             }
                 },
                 SettingEntry("File list", "Sort by") {

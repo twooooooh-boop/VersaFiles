@@ -41,6 +41,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Refresh
@@ -520,20 +523,46 @@ Row(
 }
 }
 
+private fun appDetail(app: AppInfo, sort: AppSort, st: AppStats?, binary: Boolean): String {
+    fun date(t: Long) = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(t))
+    fun size(v: Long?) = if (v == null) "…" else formatSize(v, binary)
+    return when (sort) {
+        AppSort.NAME, AppSort.SIZE -> formatSize(app.size, binary)
+        AppSort.INSTALLED -> "Installed " + date(app.installTime)
+        AppSort.UPDATED -> "Updated " + date(app.updateTime)
+        AppSort.DATA -> "Data " + size(st?.data)
+        AppSort.CACHE -> "Cache " + size(st?.cache)
+        AppSort.TOTAL -> "Total " + size(st?.total)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppsScreen(vm: FileManagerViewModel) {
     val context = LocalContext.current
     val binary = LocalSettings.current.binaryUnits
     var chosen by remember { mutableStateOf<AppInfo?>(null) }
+    var sortOpen by remember { mutableStateOf(false) }
     BackHandler { vm.closePage() }
 
-    val filtered = remember(vm.apps, vm.appQuery, vm.showSystemApps) {
+    val filtered = remember(vm.apps, vm.appQuery, vm.showSystemApps, vm.appSort, vm.appSortAsc, vm.appStats) {
         val q = vm.appQuery.trim().lowercase()
-        vm.apps.filter {
+        val list = vm.apps.filter {
             (vm.showSystemApps || !it.system) &&
                 (q.isEmpty() || it.label.lowercase().contains(q) || it.pkg.lowercase().contains(q))
         }
+        val stats = vm.appStats
+        val byName = compareBy<AppInfo> { it.label.lowercase() }
+        val cmp: Comparator<AppInfo> = when (vm.appSort) {
+            AppSort.NAME -> byName
+            AppSort.INSTALLED -> compareBy<AppInfo> { it.installTime }.then(byName)
+            AppSort.UPDATED -> compareBy<AppInfo> { it.updateTime }.then(byName)
+            AppSort.SIZE -> compareBy<AppInfo> { it.size }.then(byName)
+            AppSort.DATA -> compareBy<AppInfo> { stats[it.pkg]?.data ?: -1L }.then(byName)
+            AppSort.CACHE -> compareBy<AppInfo> { stats[it.pkg]?.cache ?: -1L }.then(byName)
+            AppSort.TOTAL -> compareBy<AppInfo> { stats[it.pkg]?.total ?: -1L }.then(byName)
+        }
+        list.sortedWith(if (vm.appSortAsc) cmp else cmp.reversed())
     }
 
     Scaffold(
@@ -546,6 +575,43 @@ fun AppsScreen(vm: FileManagerViewModel) {
                     }
                 },
                 actions = {
+                    Box {
+                        IconButton(onClick = { sortOpen = true }) {
+                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort")
+                        }
+                        DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
+                            val access = AppsRepo.hasUsageAccess(context)
+                            AppSort.entries.forEach { s ->
+                                val needs = s.needsStats && !access
+                                val arrow = if (vm.appSort == s) (if (vm.appSortAsc) "  ↑" else "  ↓") else ""
+                                DropdownMenuItem(
+                                    text = { Text(s.label + arrow + if (needs) "  (needs usage access)" else "") },
+                                    onClick = {
+                                        sortOpen = false
+                                        if (needs) {
+                                            vm.showMessage("Allow usage access for VersaFiles, then pick this sort again")
+                                            try {
+                                                context.startActivity(
+                                                    Intent(
+                                                        AndroidSettings.ACTION_USAGE_ACCESS_SETTINGS,
+                                                        Uri.parse("package:" + context.packageName)
+                                                    )
+                                                )
+                                            } catch (e: Exception) {
+                                                try {
+                                                    context.startActivity(Intent(AndroidSettings.ACTION_USAGE_ACCESS_SETTINGS))
+                                                } catch (e2: Exception) {
+                                                    vm.showMessage("Can't open usage access settings")
+                                                }
+                                            }
+                                        } else {
+                                            vm.setAppSort(s)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
                     IconButton(onClick = { vm.toggleSystemApps() }) {
                         Icon(
                             if (vm.showSystemApps) Icons.Default.Visibility else Icons.Default.VisibilityOff,
@@ -573,6 +639,9 @@ fun AppsScreen(vm: FileManagerViewModel) {
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             )
+            if (vm.appStatsLoading && vm.appSort.needsStats) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
             if (vm.appsLoading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
@@ -598,7 +667,7 @@ Row(
                                     style = MaterialTheme.typography.bodyLarge
                                 )
                                 Text(
-                                    "${app.pkg}  ·  ${formatSize(app.size, binary)}",
+                                    "${app.pkg}  ·  ${appDetail(app, vm.appSort, vm.appStats[app.pkg], binary)}",
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodySmall,
