@@ -42,8 +42,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Refresh
@@ -110,15 +114,34 @@ fun TrashScreen(vm: FileManagerViewModel) {
                             }
                             DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
                                 TrashSort.entries.forEach { s ->
-                                    val arrow = if (vm.trashSort == s) (if (vm.trashSortAsc) "  ↑" else "  ↓") else ""
                                     DropdownMenuItem(
-                                        text = { Text("Sort by ${s.label.lowercase()}$arrow") },
+                                        text = { Text("Sort by ${s.label.lowercase()}") },
+                                        trailingIcon = { if (vm.trashSort == s) Icon(Icons.Default.Check, contentDescription = null) },
                                         onClick = {
                                             sortOpen = false
                                             vm.changeTrashSort(s)
                                         }
                                     )
                                 }
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Ascending") },
+                                    leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
+                                    trailingIcon = { if (vm.trashSortAsc) Icon(Icons.Default.Check, contentDescription = null) },
+                                    onClick = {
+                                        sortOpen = false
+                                        vm.changeTrashOrder(true)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Descending") },
+                                    leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
+                                    trailingIcon = { if (!(vm.trashSortAsc)) Icon(Icons.Default.Check, contentDescription = null) },
+                                    onClick = {
+                                        sortOpen = false
+                                        vm.changeTrashOrder(false)
+                                    }
+                                )
                             }
                         }
                         IconButton(onClick = {
@@ -617,9 +640,9 @@ fun AppsScreen(vm: FileManagerViewModel) {
                             val access = AppsRepo.hasUsageAccess(context)
                             AppSort.entries.forEach { s ->
                                 val needs = s.needsStats && !access
-                                val arrow = if (vm.appSort == s) (if (vm.appSortAsc) "  ↑" else "  ↓") else ""
                                 DropdownMenuItem(
-                                    text = { Text(s.label + arrow + if (needs) "  (needs usage access)" else "") },
+                                    text = { Text(s.label + if (needs) "  (needs usage access)" else "") },
+                                    trailingIcon = { if (vm.appSort == s) Icon(Icons.Default.Check, contentDescription = null) },
                                     onClick = {
                                         sortOpen = false
                                         if (needs) {
@@ -644,6 +667,25 @@ fun AppsScreen(vm: FileManagerViewModel) {
                                     }
                                 )
                             }
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Ascending") },
+                                leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
+                                trailingIcon = { if (vm.appSortAsc) Icon(Icons.Default.Check, contentDescription = null) },
+                                onClick = {
+                                    sortOpen = false
+                                    vm.changeAppOrder(true)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Descending") },
+                                leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
+                                trailingIcon = { if (!(vm.appSortAsc)) Icon(Icons.Default.Check, contentDescription = null) },
+                                onClick = {
+                                    sortOpen = false
+                                    vm.changeAppOrder(false)
+                                }
+                            )
                         }
                     }
                     IconButton(onClick = { vm.toggleSystemApps() }) {

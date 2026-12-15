@@ -855,16 +855,35 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                     val curSort = catSpec?.sort ?: SortBy.DATE
                                     val curAsc = catSpec?.asc ?: false
                                     sortOptions.forEach { s ->
-                                        val arrow = if (curSort == s) (if (curAsc) "  ↑" else "  ↓") else ""
                                         DropdownMenuItem(
-                                            text = { Text("Sort by ${s.label}$arrow") },
+                                            text = { Text("Sort by ${s.label}") },
                                             leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null) },
+                                            trailingIcon = { if (curSort == s) Icon(Icons.Default.Check, contentDescription = null) },
                                             onClick = {
                                                 menuOpen = false
                                                 vm.changeLocationSort(s)
                                             }
                                         )
                                     }
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("Ascending") },
+                                        leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
+                                        trailingIcon = { if (curAsc) Icon(Icons.Default.Check, contentDescription = null) },
+                                        onClick = {
+                                            menuOpen = false
+                                            vm.changeLocationOrder(true)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Descending") },
+                                        leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
+                                        trailingIcon = { if (!(curAsc)) Icon(Icons.Default.Check, contentDescription = null) },
+                                        onClick = {
+                                            menuOpen = false
+                                            vm.changeLocationOrder(false)
+                                        }
+                                    )
                                     if (vm.hasOwnSort) {
                                         DropdownMenuItem(
                                             text = { Text("Use default sort here") },
@@ -940,18 +959,37 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                         }
                                     )
                                     HorizontalDivider()
+                                    val spec = vm.locationSortSpec
                                     SortBy.entries.filter { it != SortBy.COUNT || vm.items.any { f -> f.isDir } }.forEach { s ->
-                                        val spec = vm.locationSortSpec
-                                        val arrow = if (spec?.sort == s) (if (spec?.asc == true) "  ↑" else "  ↓") else ""
                                         DropdownMenuItem(
-                                            text = { Text("Sort by ${s.label}$arrow") },
+                                            text = { Text("Sort by ${s.label}") },
                                             leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null) },
+                                            trailingIcon = { if (spec?.sort == s) Icon(Icons.Default.Check, contentDescription = null) },
                                             onClick = {
                                                 menuOpen = false
                                                 vm.changeLocationSort(s)
                                             }
                                         )
                                     }
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("Ascending") },
+                                        leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
+                                        trailingIcon = { if (spec?.asc == true) Icon(Icons.Default.Check, contentDescription = null) },
+                                        onClick = {
+                                            menuOpen = false
+                                            vm.changeLocationOrder(true)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Descending") },
+                                        leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
+                                        trailingIcon = { if (!(spec?.asc == true)) Icon(Icons.Default.Check, contentDescription = null) },
+                                        onClick = {
+                                            menuOpen = false
+                                            vm.changeLocationOrder(false)
+                                        }
+                                    )
                                     if (vm.hasOwnSort) {
                                         DropdownMenuItem(
                                             text = { Text("Use default sort here") },

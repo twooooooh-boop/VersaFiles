@@ -772,11 +772,23 @@ class FileManagerViewModel : ViewModel() {
     fun changeLocationSort(s: SortBy) {
         val key = sortKey() ?: return
         val cur = locationSortSpec ?: SortSpec(SortBy.DATE, false)
-        // A to Z for names and types; biggest, newest and fullest first for the rest
-        val asc = if (cur.sort == s) !cur.asc else (s == SortBy.NAME || s == SortBy.TYPE)
+        // A new sort starts A to Z for names and types, biggest, newest and fullest first for the rest
+        if (cur.sort == s) return
+        storeLocationSort(key, SortSpec(s, s == SortBy.NAME || s == SortBy.TYPE))
+    }
+
+    /** Ascending or descending for the sort this folder already uses. */
+    fun changeLocationOrder(asc: Boolean) {
+        val key = sortKey() ?: return
+        val cur = locationSortSpec ?: SortSpec(SortBy.DATE, false)
+        if (cur.asc == asc) return
+        storeLocationSort(key, SortSpec(cur.sort, asc))
+    }
+
+    private fun storeLocationSort(key: String, spec: SortSpec) {
         val m = LinkedHashMap(SharedState.locationSorts)
         m.remove(key)
-        m[key] = SortSpec(s, asc)
+        m[key] = spec
         // Keep the list from growing without end: the oldest choices go first
         while (m.size > 300) m.remove(m.keys.first())
         SharedState.locationSorts = m
@@ -1828,13 +1840,14 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun changeTrashSort(s: TrashSort) {
-        if (trashSort == s) {
-            trashSortAsc = !trashSortAsc
-        } else {
-            trashSort = s
-            // Newest and biggest first; names, types and locations A to Z
-            trashSortAsc = s == TrashSort.NAME || s == TrashSort.TYPE || s == TrashSort.LOCATION
-        }
+        if (trashSort == s) return
+        trashSort = s
+        // Newest and biggest first; names, types and locations A to Z
+        trashSortAsc = s == TrashSort.NAME || s == TrashSort.TYPE || s == TrashSort.LOCATION
+    }
+
+    fun changeTrashOrder(asc: Boolean) {
+        trashSortAsc = asc
     }
 
     fun restoreTrash(e: TrashEntry) {
@@ -2018,14 +2031,16 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun changeAppSort(s: AppSort) {
-        if (appSort == s) {
-            appSortAsc = !appSortAsc
-        } else {
+        if (appSort != s) {
             appSort = s
             // Names read best A to Z, everything else biggest or newest first
             appSortAsc = s == AppSort.NAME
         }
         if (s.needsStats && appStats.isEmpty()) loadAppStats()
+    }
+
+    fun changeAppOrder(asc: Boolean) {
+        appSortAsc = asc
     }
 
     fun loadAppStats() {
