@@ -125,6 +125,13 @@ class FileManagerViewModel : ViewModel() {
         private set
     var trashSize by mutableStateOf(0L)
         private set
+    /** Size of each trashed item (whole folder for folders), keyed by its trash folder path. */
+    var trashSizes by mutableStateOf<Map<String, Long>>(emptyMap())
+        private set
+    var trashSort by mutableStateOf(TrashSort.DELETED)
+        private set
+    var trashSortAsc by mutableStateOf(false)
+        private set
     var analysis by mutableStateOf<AnalyzerResult?>(null)
         private set
     var analyzing by mutableStateOf(false)
@@ -1773,11 +1780,22 @@ class FileManagerViewModel : ViewModel() {
         launchSafe {
             val r = withContext(Dispatchers.IO) {
                 val list = t.list()
-                list to t.totalSize(list)
+                list to list.associate { it.folder.absolutePath to FileOps.totalSize(it.item) }
             }
             trashEntries = r.first
             trashCount = r.first.size
-            trashSize = r.second
+            trashSizes = r.second
+            trashSize = r.second.values.sum()
+        }
+    }
+
+    fun setTrashSort(s: TrashSort) {
+        if (trashSort == s) {
+            trashSortAsc = !trashSortAsc
+        } else {
+            trashSort = s
+            // Newest and biggest first; names, types and locations A to Z
+            trashSortAsc = s == TrashSort.NAME || s == TrashSort.TYPE || s == TrashSort.LOCATION
         }
     }
 

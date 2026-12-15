@@ -75,7 +75,23 @@ import androidx.compose.ui.unit.dp
 fun TrashScreen(vm: FileManagerViewModel) {
     val st = LocalSettings.current
     var confirmEmpty by remember { mutableStateOf(false) }
+    var sortOpen by remember { mutableStateOf(false) }
     BackHandler { vm.closePage() }
+
+    val sorted = remember(vm.trashEntries, vm.trashSizes, vm.trashSort, vm.trashSortAsc) {
+        val sizes = vm.trashSizes
+        val byName = Comparator<TrashEntry> { a, b ->
+            naturalCompare(a.item.name.lowercase(), b.item.name.lowercase())
+        }
+        val cmp: Comparator<TrashEntry> = when (vm.trashSort) {
+            TrashSort.DELETED -> compareBy<TrashEntry> { it.deletedAt }.then(byName)
+            TrashSort.NAME -> byName
+            TrashSort.SIZE -> compareBy<TrashEntry> { sizes[it.folder.absolutePath] ?: 0L }.then(byName)
+            TrashSort.TYPE -> compareBy<TrashEntry> { it.item.extension.lowercase() }.then(byName)
+            TrashSort.LOCATION -> compareBy<TrashEntry> { (File(it.original).parent ?: "").lowercase() }.then(byName)
+        }
+        vm.trashEntries.sortedWith(if (vm.trashSortAsc) cmp else cmp.reversed())
+    }
 
     Scaffold(
         topBar = {
@@ -88,6 +104,23 @@ fun TrashScreen(vm: FileManagerViewModel) {
                 },
                 actions = {
                     if (vm.trashEntries.isNotEmpty()) {
+                        Box {
+                            IconButton(onClick = { sortOpen = true }) {
+                                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort")
+                            }
+                            DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
+                                TrashSort.entries.forEach { s ->
+                                    val arrow = if (vm.trashSort == s) (if (vm.trashSortAsc) "  ↑" else "  ↓") else ""
+                                    DropdownMenuItem(
+                                        text = { Text("Sort by ${s.label.lowercase()}$arrow") },
+                                        onClick = {
+                                            sortOpen = false
+                                            vm.setTrashSort(s)
+                                        }
+                                    )
+                                }
+                            }
+                        }
                         IconButton(onClick = {
                             vm.ask(
                                 "Restore everything?",
@@ -142,7 +175,7 @@ fun TrashScreen(vm: FileManagerViewModel) {
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
                 LazyColumn(Modifier.fillMaxSize()) {
-                    items(vm.trashEntries, key = { it.folder.absolutePath }) { e ->
+                    items(sorted, key = { it.folder.absolutePath }) { e ->
                         val item = remember(e.item) { toItem(e.item) }
                         WithDivider(start = 76.dp) {
 Row(
@@ -168,7 +201,8 @@ Row(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    "Deleted ${formatDate(e.deletedAt, st.dateStyle)}",
+                                    "Deleted ${formatDate(e.deletedAt, st.dateStyle)}" +
+                                        (vm.trashSizes[e.folder.absolutePath]?.let { "  ·  " + formatSize(it, st.binaryUnits) } ?: ""),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

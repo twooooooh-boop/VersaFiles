@@ -9,6 +9,14 @@ data class TrashEntry(
     val deletedAt: Long
 )
 
+enum class TrashSort(val label: String) {
+    DELETED("Date deleted"),
+    NAME("Name"),
+    SIZE("Size"),
+    TYPE("Type"),
+    LOCATION("Original location")
+}
+
 class TrashManager(private val dir: File) {
 
     init {
