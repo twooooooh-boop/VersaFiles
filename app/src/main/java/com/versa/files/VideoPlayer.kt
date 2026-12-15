@@ -370,7 +370,17 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
 
     fun currentBrightness(): Float {
         val cur = activity?.window?.attributes?.screenBrightness ?: -1f
-        return if (cur < 0f) 0.5f else cur
+        if (cur >= 0f) return cur
+        // No override yet: start from the brightness the phone is really at
+        val sys = try {
+            android.provider.Settings.System.getInt(
+                context.contentResolver,
+                android.provider.Settings.System.SCREEN_BRIGHTNESS
+            )
+        } catch (e: Exception) {
+            128
+        }
+        return (sys / 255f).coerceIn(0f, 1f)
     }
 
     fun setBrightness(v: Float) {
@@ -431,6 +441,8 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
             exo.stop()
             exo.clearMediaItems()
             exo.setPlaybackSpeed(1f)
+            // The player is shared with music, so the quiet-volume gain must not outlive the video
+            exo.volume = 1f
             exo.repeatMode = Player.REPEAT_MODE_OFF
             view.keepScreenOn = false
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -570,9 +582,15 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
                 var tdx = 0f
                 var tdy = 0f
                 var seekTarget = startPos
-                var bright = currentBrightness()
-                var vol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() /
-                    audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).toFloat()
+                // Brightness is swiped on a curve (squared) so the dark end gets as much room as the bright end
+                var bright = kotlin.math.sqrt(currentBrightness())
+                val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                // Below the phone's first volume step the player's own gain is used, so start from that if it is set
+                var vol = if (exo.volume < 1f) {
+                    exo.volume / maxVol
+                } else {
+                    audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol
+                }
                 do {
                     val event = awaitPointerEvent()
                     if (event.changes.size > 1) mode = -1
@@ -596,16 +614,27 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
                                 )
                             }
                             2 -> {
-                                bright = (bright - d.y / h * 1.4f).coerceIn(0.02f, 1f)
-                                setBrightness(bright)
+                                bright = (bright - d.y / h * 1.4f).coerceIn(0f, 1f)
+                                setBrightness(bright * bright)
                                 level = bright
                                 levelKind = 2
                             }
                             3 -> {
                                 vol = (vol - d.y / h * 1.4f).coerceIn(0f, 1f)
-                                val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (vol * max).toInt(), 0)
-                                level = vol
+                                // The phone only has whole volume steps (often 15). Between steps the bar would
+                                // lie, so it snaps to the real step, and below the first step the player's own
+                                // gain takes over, which gives quieter levels than the phone itself allows.
+                                val raw = vol * maxVol
+                                if (raw >= 1f) {
+                                    val step = Math.round(raw).coerceIn(1, maxVol)
+                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0)
+                                    exo.volume = 1f
+                                    level = step.toFloat() / maxVol
+                                } else {
+                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 1, 0)
+                                    exo.volume = raw
+                                    level = raw / maxVol
+                                }
                                 levelKind = 3
                             }
                         }
