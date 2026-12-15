@@ -155,3 +155,24 @@ fun formatDate(ms: Long, style: DateStyle = DateStyle.DETAILED): String = when (
         }
     }
 }
+
+/** One folder's own sort choice. */
+data class SortSpec(val sort: SortBy, val asc: Boolean)
+
+fun parseSortSpecs(text: String): Map<String, SortSpec> {
+    val out = LinkedHashMap<String, SortSpec>()
+    for (line in text.split('\n')) {
+        val p = line.split('\t')
+        if (p.size != 3) continue
+        val s = try {
+            SortBy.valueOf(p[1])
+        } catch (e: Exception) {
+            continue
+        }
+        out[p[0]] = SortSpec(s, p[2] == "1")
+    }
+    return out
+}
+
+fun sortSpecsToText(m: Map<String, SortSpec>): String =
+    m.entries.joinToString("\n") { it.key + "\t" + it.value.sort.name + "\t" + (if (it.value.asc) "1" else "0") }

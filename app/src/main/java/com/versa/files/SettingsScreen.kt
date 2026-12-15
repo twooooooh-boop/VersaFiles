@@ -424,7 +424,7 @@ fun SettingsScreen(vm: FileManagerViewModel) {
             }
                 },
                 SettingEntry("File list", "Sort by") {
-            LabelText("Sort by")
+            LabelText("Default sort (any folder can have its own)")
             ChipRow(SortBy.entries.map { it.label.replaceFirstChar { c -> c.uppercase() } }, vm.sortBy.ordinal) { i ->
                 vm.setSortOrder(SortBy.entries[i], vm.ascending)
             }

@@ -47,6 +47,13 @@ class Prefs(context: Context) {
         sp.edit().putBoolean("grid_cat_" + c.name, grid).apply()
     }
 
+    /** Each folder's own sort choice (see parseSortSpecs). */
+    var locationSorts: String
+        get() = sp.getString("loc_sorts", "") ?: ""
+        set(value) {
+            sp.edit().putString("loc_sorts", value).apply()
+        }
+
     var favorites: List<String>
         get() = (sp.getString("favs", "") ?: "").split("\n").filter { it.isNotBlank() }
         set(value) {

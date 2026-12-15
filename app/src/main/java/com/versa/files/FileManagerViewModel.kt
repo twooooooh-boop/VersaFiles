@@ -295,6 +295,7 @@ class FileManagerViewModel : ViewModel() {
             settings = p.loadSettings()
             favorites = p.favorites
             SharedState.defaults = p.openDefaults
+            SharedState.locationSorts = parseSortSpecs(p.locationSorts)
         }
         val tm = TrashManager(app.getExternalFilesDir("trash") ?: File(app.filesDir, "trash"))
         trash = tm
@@ -581,12 +582,13 @@ class FileManagerViewModel : ViewModel() {
         val q = query
         val kinds = searchKinds
         val everywhere = searchEverywhere
-        val sort = sortBy
-        val asc = ascending
+        val spec = locationSortSpec
+        val sort = spec?.sort ?: sortBy
+        val asc = spec?.asc ?: ascending
         val hidden = showHidden
         val first = settings.foldersFirst
-        val cSort = catSort
-        val cAsc = catAscending
+        val cSort: SortBy? = if (cat != null) spec?.sort else null
+        val cAsc = spec?.asc ?: false
         val ctx = appContext
         loadJob = launchSafe {
             loading = true
@@ -737,21 +739,57 @@ class FileManagerViewModel : ViewModel() {
         refresh()
     }
 
-    /** Sort for category screens. Null keeps their default of newest first. Not saved. */
-    var catSort by mutableStateOf<SortBy?>(null)
-        private set
-    var catAscending by mutableStateOf(false)
-        private set
-
-    fun changeCatSort(s: SortBy) {
-        val cur = catSort ?: SortBy.DATE
-        val curAsc = if (catSort == null) false else catAscending
-        if (cur == s) {
-            catAscending = !curAsc
-        } else {
-            catAscending = s == SortBy.NAME || s == SortBy.TYPE
+    /** Key of the folder or category on screen; null on the home screen. */
+    private fun sortKey(): String? {
+        val d = currentDir
+        val c = category
+        return when {
+            d != null -> "d:" + d.absolutePath
+            c != null -> "c:" + c.name + "|" + (categoryDir?.absolutePath ?: "")
+            else -> null
         }
-        catSort = s
+    }
+
+    /**
+     * The sort of the folder or category on screen. Every folder keeps its own choice, nested ones too;
+     * without one it follows the default from Settings. Null for a category with no choice (newest first).
+     */
+    val locationSortSpec: SortSpec?
+        get() {
+            val key = sortKey()
+            val own = if (key != null) SharedState.locationSorts[key] else null
+            if (own != null) return own
+            return if (category != null) null else SortSpec(sortBy, ascending)
+        }
+
+    /** True when this folder has a sort of its own instead of the default. */
+    val hasOwnSort: Boolean
+        get() {
+            val key = sortKey() ?: return false
+            return SharedState.locationSorts.containsKey(key)
+        }
+
+    fun changeLocationSort(s: SortBy) {
+        val key = sortKey() ?: return
+        val cur = locationSortSpec ?: SortSpec(SortBy.DATE, false)
+        // A to Z for names and types; biggest, newest and fullest first for the rest
+        val asc = if (cur.sort == s) !cur.asc else (s == SortBy.NAME || s == SortBy.TYPE)
+        val m = LinkedHashMap(SharedState.locationSorts)
+        m.remove(key)
+        m[key] = SortSpec(s, asc)
+        // Keep the list from growing without end: the oldest choices go first
+        while (m.size > 300) m.remove(m.keys.first())
+        SharedState.locationSorts = m
+        prefs?.locationSorts = sortSpecsToText(m)
+        refresh()
+    }
+
+    fun clearLocationSort() {
+        val key = sortKey() ?: return
+        val m = LinkedHashMap(SharedState.locationSorts)
+        m.remove(key)
+        SharedState.locationSorts = m
+        prefs?.locationSorts = sortSpecsToText(m)
         refresh()
     }
 

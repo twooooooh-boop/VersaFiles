@@ -26,6 +26,7 @@ import java.io.File
 object SharedState {
     var settings by mutableStateOf(Settings())
     var favorites by mutableStateOf<List<String>>(emptyList())
+    var locationSorts by mutableStateOf<Map<String, SortSpec>>(emptyMap())
     var quickCfg by mutableStateOf<List<String>?>(null)
     var quickLoaded = false
     var clipboard by mutableStateOf<PasteBuffer?>(null)

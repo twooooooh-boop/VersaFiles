@@ -152,6 +152,8 @@ object Categories {
                 toItem(File(p)).copy(
                     modified = newest.modified,
                     mediaCount = list.size,
+                    // The size of this category's files in the folder, not of the whole folder
+                    dirSize = list.sumOf { it.size },
                     cover = newest,
                     badge = badgeKind(c)
                 )
@@ -165,7 +167,7 @@ object Categories {
                 if (!d.isDirectory || d.absolutePath in groups) continue
                 if (!isFreshEmptyFolder(d)) continue
                 if (!showHidden && d.name.startsWith(".")) continue
-                out.add(toItem(d).copy(mediaCount = 0, badge = badgeKind(c)))
+                out.add(toItem(d).copy(mediaCount = 0, dirSize = 0L, badge = badgeKind(c)))
             }
         }
         return out
@@ -195,7 +197,7 @@ object Categories {
                 if (!d.isDirectory || d.name in below) continue
                 if (!showHidden && d.name.startsWith(".")) continue
                 if (!isFreshEmptyFolder(d)) continue
-                subs.add(toItem(d).copy(mediaCount = 0, badge = badgeKind(c)))
+                subs.add(toItem(d).copy(mediaCount = 0, dirSize = 0L, badge = badgeKind(c)))
             }
         }
         return subs.sortedBy { it.nameKey } + files

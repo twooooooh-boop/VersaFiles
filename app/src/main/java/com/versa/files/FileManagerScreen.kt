@@ -844,12 +844,16 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                         }
                                     )
                                     HorizontalDivider()
-                                    // A folder list has no size or type to sort by
+                                    // A folder card has no type; its size is that of the category's files inside it
                                     val sortOptions =
-                                        if (cat.byFolder && catFolder == null) listOf(SortBy.NAME, SortBy.DATE, SortBy.COUNT)
-                                        else SortBy.entries.filter { it != SortBy.COUNT }
-                                    val curSort = vm.catSort ?: SortBy.DATE
-                                    val curAsc = if (vm.catSort == null) false else vm.catAscending
+                                        if (cat.byFolder && catFolder == null) {
+                                            listOf(SortBy.NAME, SortBy.SIZE, SortBy.DATE, SortBy.COUNT)
+                                        } else {
+                                            SortBy.entries.filter { it != SortBy.COUNT }
+                                        }
+                                    val catSpec = vm.locationSortSpec
+                                    val curSort = catSpec?.sort ?: SortBy.DATE
+                                    val curAsc = catSpec?.asc ?: false
                                     sortOptions.forEach { s ->
                                         val arrow = if (curSort == s) (if (curAsc) "  ↑" else "  ↓") else ""
                                         DropdownMenuItem(
@@ -857,7 +861,16 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                             leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null) },
                                             onClick = {
                                                 menuOpen = false
-                                                vm.changeCatSort(s)
+                                                vm.changeLocationSort(s)
+                                            }
+                                        )
+                                    }
+                                    if (vm.hasOwnSort) {
+                                        DropdownMenuItem(
+                                            text = { Text("Use default sort here") },
+                                            onClick = {
+                                                menuOpen = false
+                                                vm.clearLocationSort()
                                             }
                                         )
                                     }
@@ -928,13 +941,23 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                     )
                                     HorizontalDivider()
                                     SortBy.entries.filter { it != SortBy.COUNT || vm.items.any { f -> f.isDir } }.forEach { s ->
-                                        val arrow = if (vm.sortBy == s) (if (vm.ascending) "  ↑" else "  ↓") else ""
+                                        val spec = vm.locationSortSpec
+                                        val arrow = if (spec?.sort == s) (if (spec?.asc == true) "  ↑" else "  ↓") else ""
                                         DropdownMenuItem(
                                             text = { Text("Sort by ${s.label}$arrow") },
                                             leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null) },
                                             onClick = {
                                                 menuOpen = false
-                                                vm.setSort(s)
+                                                vm.changeLocationSort(s)
+                                            }
+                                        )
+                                    }
+                                    if (vm.hasOwnSort) {
+                                        DropdownMenuItem(
+                                            text = { Text("Use default sort here") },
+                                            onClick = {
+                                                menuOpen = false
+                                                vm.clearLocationSort()
                                             }
                                         )
                                     }
@@ -1096,7 +1119,7 @@ FileRow(
                                     highlighted = item.path == vm.focusPath,
                                     
                                     showPath = showPath,
-                                    folderSize = snap.dir != null && vm.sortBy == SortBy.SIZE && !vm.searchActive,
+                                    folderSize = vm.locationSortSpec?.sort == SortBy.SIZE && !vm.searchActive,
                                     onClick = { onItemClick(item) },
                                     onLongClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1139,7 +1162,7 @@ FileRow(
                                     item = item,
                                     selected = item.path in vm.selected,
                                     highlighted = item.path == vm.focusPath,
-                                    folderSize = snap.dir != null && vm.sortBy == SortBy.SIZE && !vm.searchActive,
+                                    folderSize = vm.locationSortSpec?.sort == SortBy.SIZE && !vm.searchActive,
                                     modifier = Modifier.animateItem(),
                                     onClick = { onItemClick(item) },
                                     onLongClick = {
