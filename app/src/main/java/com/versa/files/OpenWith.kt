@@ -5,7 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.webkit.MimeTypeMap
-import android.widget.Toast
+
 import androidx.compose.runtime.Immutable
 import androidx.core.content.FileProvider
 import java.io.File
@@ -268,7 +268,7 @@ object OpenWith {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
         } catch (e: Throwable) {
-            Toast.makeText(context, "Can't open with ${t.label}", Toast.LENGTH_SHORT).show()
+            AppToast.show(context, "Can't open with ${t.label}")
         }
     }
 }

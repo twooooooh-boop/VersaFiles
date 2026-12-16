@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -86,6 +87,7 @@ private sealed interface UiDialog {
     data object NewFolder : UiDialog
     data object NewFile : UiDialog
     data object GoTo : UiDialog
+    data object Filter : UiDialog
     data class Compress(val files: List<File>) : UiDialog
     data class Info(val file: File) : UiDialog
     data class ExtractTo(val file: File) : UiDialog
@@ -209,6 +211,16 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
             duration = if (m.actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short
         )
         if (result == SnackbarResult.ActionPerformed) m.action?.invoke()
+    }
+    DisposableEffect(Unit) {
+        AppToast.hostActive = true
+        onDispose { AppToast.hostActive = false }
+    }
+    LaunchedEffect(Unit) {
+        AppToast.messages.collect { text ->
+            snackbar.currentSnackbarData?.dismiss()
+            launch { snackbar.showSnackbar(message = text, duration = SnackbarDuration.Short) }
+        }
     }
     BackHandler(enabled = multi) { tabs.closeTab(tabs.active) }
 
@@ -389,7 +401,19 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = if (miniVisible) 76.dp else 0.dp)
-        )
+        ) { data ->
+            key(data) {
+                val swipe = rememberSwipeToDismissBoxState()
+                LaunchedEffect(swipe.currentValue) {
+                    if (swipe.currentValue != SwipeToDismissBoxValue.Settled) data.dismiss()
+                }
+                SwipeToDismissBox(
+                    state = swipe,
+                    backgroundContent = {},
+                    content = { Snackbar(data) }
+                )
+            }
+        }
     }
 }
 
@@ -843,6 +867,17 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                             vm.refresh()
                                         }
                                     )
+                                    if (vm.filterApplicable) {
+                                        DropdownMenuItem(
+                                            text = { Text(if (vm.filterActive) "Filter (on)" else "Filter") },
+                                            leadingIcon = { Icon(Icons.Default.FilterList, contentDescription = null) },
+                                            trailingIcon = { if (vm.filterActive) Icon(Icons.Default.Check, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                dialog = UiDialog.Filter
+                                            }
+                                        )
+                                    }
                                     HorizontalDivider()
                                     // A folder card has no type; its size is that of the category's files inside it
                                     val sortOptions =
@@ -958,6 +993,17 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                             vm.refresh()
                                         }
                                     )
+                                    if (vm.filterApplicable) {
+                                        DropdownMenuItem(
+                                            text = { Text(if (vm.filterActive) "Filter (on)" else "Filter") },
+                                            leadingIcon = { Icon(Icons.Default.FilterList, contentDescription = null) },
+                                            trailingIcon = { if (vm.filterActive) Icon(Icons.Default.Check, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                dialog = UiDialog.Filter
+                                            }
+                                        )
+                                    }
                                     HorizontalDivider()
                                     val spec = vm.locationSortSpec
                                     SortBy.entries.filter { it != SortBy.COUNT || vm.items.any { f -> f.isDir } }.forEach { s ->
@@ -1114,6 +1160,9 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                     if (vm.searching) {
                         SearchFilters(vm)
                     }
+                    if (vm.filterActive) {
+                        FilterBar(vm)
+                    }
                     if (snap.items.isEmpty()) {
 Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         Box(Modifier.fillMaxWidth().padding(top = 120.dp), contentAlignment = Alignment.TopCenter) {
@@ -1123,6 +1172,7 @@ Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 Text(
                                     when {
                                         vm.searchActive -> "No results"
+                                        vm.filterActive -> "Nothing matches this filter"
                                         cat != null -> "Nothing found"
                                         else -> "This folder is empty"
                                     },
@@ -1291,6 +1341,7 @@ FileRow(
             },
             onDismiss = { dialog = null }
         )
+        UiDialog.Filter -> FilterDialog(vm) { dialog = null }
         UiDialog.GoTo -> TextInputDialog(
             title = "Go to path",
             initial = vm.currentDir?.absolutePath ?: "",
@@ -1691,6 +1742,119 @@ private fun BusyOverlay(
             }
         }
     }
+}
+
+private fun kindLabel(k: FileKind): String = when (k) {
+    FileKind.FOLDER -> "Folders"
+    FileKind.IMAGE -> "Images"
+    FileKind.VIDEO -> "Videos"
+    FileKind.AUDIO -> "Audio"
+    FileKind.TEXT -> "Documents & text"
+    FileKind.PDF -> "PDF"
+    FileKind.ARCHIVE -> "Archives"
+    FileKind.APK -> "APKs"
+    FileKind.OTHER -> "Other"
+}
+
+/** One line under the path showing what the filter keeps, with a quick way to switch it off. */
+@Composable
+private fun FilterBar(vm: FileManagerViewModel) {
+    val label = (vm.viewKinds.sortedBy { it.ordinal }.map { kindLabel(it) } +
+        vm.viewExts.sorted().map { "." + it }).joinToString(", ")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            Icons.Default.FilterList,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.primary
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "$label  \u00B7  ${vm.items.size} of ${vm.allItems.size}",
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        TextButton(onClick = { vm.clearViewFilter() }) { Text("Clear") }
+    }
+    HorizontalDivider()
+}
+
+/** Tick the types and extensions to keep; only the ones that exist in this location are offered. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun FilterDialog(vm: FileManagerViewModel, onClose: () -> Unit) {
+    val kindCounts = vm.filterKindCounts
+    val kinds = FileKind.entries.filter { (kindCounts[it] ?: 0) > 0 }
+    val exts = vm.filterExtCounts
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Filter") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (kinds.isEmpty()) {
+                    Text("Nothing to filter here", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Text(
+                        "Show only the ticked items",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text("Type", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    kinds.forEach { k ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { vm.toggleViewKind(k) }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(checked = k in vm.viewKinds, onCheckedChange = { vm.toggleViewKind(k) })
+                            Text(kindLabel(k), modifier = Modifier.weight(1f))
+                            Text(
+                                "${kindCounts[k] ?: 0}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.width(8.dp))
+                        }
+                    }
+                    if (exts.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text("Extension", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.height(4.dp))
+                        androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            exts.forEach { (e, n) ->
+                                FilterChip(
+                                    selected = e in vm.viewExts,
+                                    onClick = { vm.toggleViewExt(e) },
+                                    label = { Text(".$e  $n") },
+                                    leadingIcon = if (e in vm.viewExts) {
+                                        { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                                    } else null
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Done") } },
+        dismissButton = {
+            TextButton(onClick = { vm.clearViewFilter() }, enabled = vm.filterActive) { Text("Clear") }
+        }
+    )
 }
 
 @Composable

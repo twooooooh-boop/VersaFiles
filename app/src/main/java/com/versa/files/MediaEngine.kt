@@ -88,7 +88,7 @@ object MediaEngine {
             if (!audioActive) return
             val p = exo ?: return
             appCtx?.let {
-                android.widget.Toast.makeText(it, "Can't play this file", android.widget.Toast.LENGTH_SHORT).show()
+                AppToast.show(it, "Can't play this file")
             }
             if (p.hasNextMediaItem()) {
                 p.seekToNextMediaItem()

@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Environment
 import android.webkit.MimeTypeMap
-import android.widget.Toast
+
 import androidx.core.content.FileProvider
 import java.io.File
 
@@ -283,14 +283,14 @@ fun openFile(context: Context, file: File) {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(chooser)
     } catch (e: Exception) {
-        Toast.makeText(context, "No app can open this file", Toast.LENGTH_SHORT).show()
+        AppToast.show(context, "No app can open this file")
     }
 }
 
 fun shareFiles(context: Context, files: List<File>) {
     val list = files.filter { it.isFile }
     if (list.isEmpty()) {
-        Toast.makeText(context, "Folders can't be shared. Compress them first.", Toast.LENGTH_SHORT).show()
+        AppToast.show(context, "Folders can't be shared. Compress them first.")
         return
     }
     try {
@@ -311,6 +311,6 @@ fun shareFiles(context: Context, files: List<File>) {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(chooser)
     } catch (e: Exception) {
-        Toast.makeText(context, "Could not share: ${e.message}", Toast.LENGTH_SHORT).show()
+        AppToast.show(context, "Could not share: ${e.message}")
     }
 }

@@ -2,6 +2,7 @@ package com.versa.files
 
 import android.content.Context
 import android.os.Environment
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -55,8 +56,57 @@ class FileManagerViewModel : ViewModel() {
     var categoryDir by mutableStateOf<File?>(null)
         private set
     private var catTrail: List<File> = emptyList()
-    var items by mutableStateOf<List<FileItem>>(emptyList())
+    /** Everything the current folder or category holds, before the view filter is applied. */
+    var allItems by mutableStateOf<List<FileItem>>(emptyList())
         private set
+    /** Types and extensions ticked in the Filter dialog; both empty means no filter. */
+    var viewKinds by mutableStateOf<Set<FileKind>>(emptySet())
+        private set
+    var viewExts by mutableStateOf<Set<String>>(emptySet())
+        private set
+    /** What the list shows: everything, or only the ticked types and extensions. */
+    val items: List<FileItem> by derivedStateOf {
+        if (searching || (viewKinds.isEmpty() && viewExts.isEmpty())) allItems
+        else allItems.filter { it.kind in viewKinds || (!it.isDir && extOf(it) in viewExts) }
+    }
+    /** How many of each type the current location holds, for the Filter dialog. */
+    val filterKindCounts: Map<FileKind, Int> by derivedStateOf {
+        allItems.groupingBy { it.kind }.eachCount()
+    }
+    /** File extensions in the current location with their counts, most common first. */
+    val filterExtCounts: List<Pair<String, Int>> by derivedStateOf {
+        allItems.asSequence().filter { !it.isDir }.map { extOf(it) }.filter { it.isNotEmpty() }
+            .groupingBy { it }.eachCount().toList()
+            .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
+            .take(40)
+    }
+    val filterActive: Boolean
+        get() = !searching && (viewKinds.isNotEmpty() || viewExts.isNotEmpty())
+    /** The filter makes sense for file lists only, not for Home, the category overview or search. */
+    val filterApplicable: Boolean
+        get() {
+            if (searching || page != Page.FILES) return false
+            val c = category
+            return if (c != null) (!c.byFolder || categoryDir != null) else currentDir != null
+        }
+
+    private fun extOf(item: FileItem): String = item.name.substringAfterLast('.', "").lowercase()
+
+    fun toggleViewKind(k: FileKind) {
+        viewKinds = if (k in viewKinds) viewKinds - k else viewKinds + k
+        selected = emptySet()
+    }
+
+    fun toggleViewExt(e: String) {
+        viewExts = if (e in viewExts) viewExts - e else viewExts + e
+        selected = emptySet()
+    }
+
+    fun clearViewFilter() {
+        viewKinds = emptySet()
+        viewExts = emptySet()
+        selected = emptySet()
+    }
     var selected by mutableStateOf<Set<String>>(emptySet())
         private set
     var sortBy by mutableStateOf(SortBy.NAME)
@@ -462,7 +512,9 @@ class FileManagerViewModel : ViewModel() {
         searching = false
         searchKinds = emptySet()
         searchEverywhere = false
-        items = emptyList()
+        allItems = emptyList()
+        viewKinds = emptySet()
+        viewExts = emptySet()
         if (dir != null) {
             refresh()
         } else {
@@ -489,7 +541,9 @@ class FileManagerViewModel : ViewModel() {
         searching = false
         searchKinds = emptySet()
         searchEverywhere = false
-        items = emptyList()
+        allItems = emptyList()
+        viewKinds = emptySet()
+        viewExts = emptySet()
         refresh()
     }
 
@@ -499,7 +553,9 @@ class FileManagerViewModel : ViewModel() {
         catTrail = if (dir == null) emptyList() else catTrail + dir
         categoryDir = dir
         selected = emptySet()
-        items = emptyList()
+        allItems = emptyList()
+        viewKinds = emptySet()
+        viewExts = emptySet()
         refresh()
     }
 
@@ -508,7 +564,9 @@ class FileManagerViewModel : ViewModel() {
         catTrail = catTrail.dropLast(1)
         categoryDir = catTrail.lastOrNull()
         selected = emptySet()
-        items = emptyList()
+        allItems = emptyList()
+        viewKinds = emptySet()
+        viewExts = emptySet()
         refresh()
     }
 
@@ -614,7 +672,13 @@ class FileManagerViewModel : ViewModel() {
                     FileOps.search(root, q, hidden, kinds) { isActive }
                 }
             }
-            items = result
+            allItems = result
+            if (!searchOn && (viewKinds.isNotEmpty() || viewExts.isNotEmpty())) {
+                val kindsNow = result.map { it.kind }.toSet()
+                val extsNow = result.filter { !it.isDir }.map { extOf(it) }.toSet()
+                viewKinds = viewKinds.filter { it in kindsNow }.toSet()
+                viewExts = viewExts.filter { it in extsNow }.toSet()
+            }
             loading = false
             if (cat == null && dir != null && !searchOn && (sort == SortBy.SIZE || sort == SortBy.COUNT)) {
                 enrichFolders(result, sort, asc, first)
@@ -641,10 +705,10 @@ class FileManagerViewModel : ViewModel() {
             val now = System.currentTimeMillis()
             if (now - lastPush > 400L) {
                 lastPush = now
-                items = FileOps.sortItems(base.map { done[it.path] ?: it }, sort, asc, first)
+                allItems = FileOps.sortItems(base.map { done[it.path] ?: it }, sort, asc, first)
             }
         }
-        items = FileOps.sortItems(base.map { done[it.path] ?: it }, sort, asc, first)
+        allItems = FileOps.sortItems(base.map { done[it.path] ?: it }, sort, asc, first)
     }
 
     fun back() {
