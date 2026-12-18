@@ -41,6 +41,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -276,6 +278,7 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 Page.ARCHIVE -> ArchiveScreen(active)
                 Page.ASSOCIATIONS -> AssociationsScreen(active)
                 Page.SETTINGS -> SettingsScreen(active)
+                Page.FTP -> FtpScreen(active)
                 Page.SEARCH, Page.FILES -> Box(Modifier.fillMaxSize())
             }
         }
@@ -309,6 +312,7 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 onDismiss = { active.closeAssocEditor() }
             )
         }
+        InstallQueueDialog()
         active.openRequest?.let { r ->
             OpenWithDialog(
                 request = r,
@@ -703,6 +707,17 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                     )
                                 }
                                 if (single != null && single.isDirectory) {
+                                    DropdownMenuItem(
+                                        text = { Text("Biggest items inside") },
+                                        leadingIcon = { Icon(Icons.Default.PieChart, contentDescription = null) },
+                                        onClick = {
+                                            moreOpen = false
+                                            vm.openAnalyzer(single)
+                                            vm.clearSelection()
+                                        }
+                                    )
+                                }
+                                if (single != null && single.isDirectory) {
                                     val isFav = single.absolutePath in vm.favorites
                                     DropdownMenuItem(
                                         text = { Text(if (isFav) "Remove from favorites" else "Add to favorites") },
@@ -994,6 +1009,25 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                             vm.openShare(vm.currentDir)
                                         }
                                     )
+                                    vm.currentDir?.let { cd ->
+                                        val pinned = cd.absolutePath in vm.favorites
+                                        DropdownMenuItem(
+                                            text = { Text(if (pinned) "Unpin from home" else "Pin to home") },
+                                            leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                vm.toggleFavorite(cd)
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Biggest items here") },
+                                            leadingIcon = { Icon(Icons.Default.PieChart, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                vm.openAnalyzer(cd)
+                                            }
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Refresh") },
                                         leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
@@ -1168,6 +1202,9 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                     }
                     if (vm.searching) {
                         SearchFilters(vm)
+                    }
+                    if (vm.filterApplicable) {
+                        QuickChips(vm)
                     }
                     if (vm.filterActive) {
                         FilterBar(vm)
@@ -1765,6 +1802,24 @@ private fun kindLabel(k: FileKind): String = when (k) {
     FileKind.OTHER -> "Other"
 }
 
+/** One-tap filters above the list: today, this week, big files and a few types. */
+@Composable
+private fun QuickChips(vm: FileManagerViewModel) {
+    LazyRow(
+        Modifier.fillMaxWidth(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+    ) {
+        items(QuickFilter.entries.toList(), key = { it.name }) { q ->
+            FilterChip(
+                selected = q in vm.quick,
+                onClick = { vm.toggleQuick(q) },
+                label = { Text(q.label) }
+            )
+        }
+    }
+}
+
 /** One line under the path showing what the filter keeps, with a quick way to switch it off. */
 @Composable
 private fun FilterBar(vm: FileManagerViewModel) {
@@ -2112,6 +2167,7 @@ private fun HomeContent(
         ToolDef(Icons.Default.CleaningServices, "Cleaner") { vm.openCleaner() },
         ToolDef(Icons.Default.Cached, "Cache cleaner") { vm.openCache() },
         ToolDef(Icons.Default.Wifi, if (ShareManager.running) "Wi-Fi share (on)" else "Wi-Fi share") { vm.openShare(null) },
+        ToolDef(Icons.Default.Cloud, "FTP server") { vm.openFtp() },
         ToolDef(Icons.Default.Settings, "Settings") { vm.openSettings() }
     )
     PullToRefreshBox(
@@ -2542,6 +2598,23 @@ private fun FileRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            if (item.kind == FileKind.APK && !item.isDir) {
+                val apkCtx = androidx.compose.ui.platform.LocalContext.current
+                val apk by produceState<ApkCheck?>(null, item.path, item.modified, ApkStatus.tick) {
+                    value = withContext(Dispatchers.IO) { ApkStatus.check(apkCtx, item.file) }
+                }
+                val c = apk
+                if (c != null && c.state != ApkState.UNKNOWN) {
+                    Text(
+                        c.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (c.state == ApkState.UPDATE) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             if (showPath) {
                 Text(

@@ -22,7 +22,16 @@ import kotlin.concurrent.thread
 
 const val MAX_EDIT_BYTES = 200L * 1024
 
-enum class Page { FILES, TRASH, ANALYZER, DUPLICATES, CLEANER, CACHE, APPS, SHARE, ARCHIVE, ASSOCIATIONS, SEARCH, SETTINGS }
+enum class QuickFilter(val label: String, val kind: FileKind? = null) {
+    TODAY("Today"),
+    WEEK("This week"),
+    BIG("Over 100 MB"),
+    APK("APKs", FileKind.APK),
+    IMAGE("Images", FileKind.IMAGE),
+    VIDEO("Videos", FileKind.VIDEO)
+}
+
+enum class Page { FILES, TRASH, ANALYZER, DUPLICATES, CLEANER, CACHE, APPS, SHARE, ARCHIVE, ASSOCIATIONS, SEARCH, SETTINGS, FTP }
 
 data class PasteBuffer(val files: List<File>, val move: Boolean)
 
@@ -65,9 +74,41 @@ class FileManagerViewModel : ViewModel() {
     var viewExts by mutableStateOf<Set<String>>(emptySet())
         private set
     /** What the list shows: everything, or only the ticked types and extensions. */
+    /** Chips above the list (today, big files, APKs...). Date and size chips combine; type chips are alternatives. */
+    var quick by mutableStateOf<Set<QuickFilter>>(emptySet())
+        private set
+
+    fun toggleQuick(q: QuickFilter) {
+        quick = if (q in quick) quick - q else quick + q
+        selected = emptySet()
+    }
+
     val items: List<FileItem> by derivedStateOf {
-        if (searching || (viewKinds.isEmpty() && viewExts.isEmpty())) allItems
-        else allItems.filter { it.kind in viewKinds || (!it.isDir && extOf(it) in viewExts) }
+        if (searching) {
+            allItems
+        } else {
+            var list = allItems
+            if (viewKinds.isNotEmpty() || viewExts.isNotEmpty()) {
+                list = list.filter { it.kind in viewKinds || (!it.isDir && extOf(it) in viewExts) }
+            }
+            if (quick.isNotEmpty()) {
+                val now = System.currentTimeMillis()
+                val cal = java.util.Calendar.getInstance()
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                cal.set(java.util.Calendar.MINUTE, 0)
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                val startOfToday = cal.timeInMillis
+                val types = quick.filter { it.kind != null }
+                list = list.filter { i ->
+                    (QuickFilter.TODAY !in quick || i.modified >= startOfToday) &&
+                        (QuickFilter.WEEK !in quick || i.modified >= now - 7L * 24 * 3600 * 1000) &&
+                        (QuickFilter.BIG !in quick || i.sortSize >= 100L * 1024 * 1024) &&
+                        (types.isEmpty() || (!i.isDir && types.any { t -> t.kind == i.kind }))
+                }
+            }
+            list
+        }
     }
     /** How many of each type the current location holds, for the Filter dialog. */
     val filterKindCounts: Map<FileKind, Int> by derivedStateOf {
@@ -105,6 +146,7 @@ class FileManagerViewModel : ViewModel() {
     fun clearViewFilter() {
         viewKinds = emptySet()
         viewExts = emptySet()
+        quick = emptySet()
         selected = emptySet()
     }
     var selected by mutableStateOf<Set<String>>(emptySet())
@@ -515,6 +557,7 @@ class FileManagerViewModel : ViewModel() {
         allItems = emptyList()
         viewKinds = emptySet()
         viewExts = emptySet()
+        quick = emptySet()
         if (dir != null) {
             refresh()
         } else {
@@ -544,6 +587,7 @@ class FileManagerViewModel : ViewModel() {
         allItems = emptyList()
         viewKinds = emptySet()
         viewExts = emptySet()
+        quick = emptySet()
         refresh()
     }
 
@@ -556,6 +600,7 @@ class FileManagerViewModel : ViewModel() {
         allItems = emptyList()
         viewKinds = emptySet()
         viewExts = emptySet()
+        quick = emptySet()
         refresh()
     }
 
@@ -567,6 +612,7 @@ class FileManagerViewModel : ViewModel() {
         allItems = emptyList()
         viewKinds = emptySet()
         viewExts = emptySet()
+        quick = emptySet()
         refresh()
     }
 
@@ -1962,9 +2008,18 @@ class FileManagerViewModel : ViewModel() {
         runTask("Emptying trash…") { stashTrash(t.list()) }
     }
 
-    fun openAnalyzer() {
+    /** The folder the analyzer scans; null means all internal storage. */
+    var analysisRoot by mutableStateOf<File?>(null)
+
+    fun openAnalyzer(root: File? = null) {
+        analysisRoot = root
+        analysis = null
         page = Page.ANALYZER
         startAnalysis()
+    }
+
+    fun openFtp() {
+        page = Page.FTP
     }
 
     fun startAnalysis() {
@@ -1974,7 +2029,7 @@ class FileManagerViewModel : ViewModel() {
         analyzerJob = launchSafe {
             val result = withContext(Dispatchers.IO) {
                 Analyzer.scan(
-                    Environment.getExternalStorageDirectory(),
+                    analysisRoot ?: Environment.getExternalStorageDirectory(),
                     { n -> scannedCount = n },
                     { isActive }
                 )

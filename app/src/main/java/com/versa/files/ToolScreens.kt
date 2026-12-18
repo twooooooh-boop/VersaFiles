@@ -293,7 +293,7 @@ fun AnalyzerScreen(vm: FileManagerViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Storage analyzer") },
+                title = { Text(vm.analysisRoot?.let { "Biggest in " + it.name.ifEmpty { it.path } } ?: "Storage analyzer") },
                 navigationIcon = {
                     IconButton(onClick = vm::closePage) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -332,7 +332,7 @@ fun AnalyzerScreen(vm: FileManagerViewModel) {
                                 style = MaterialTheme.typography.headlineMedium
                             )
                             Text(
-                                "in ${result.files} files on internal storage",
+                                "in ${result.files} files " + (vm.analysisRoot?.let { "in " + it.name.ifEmpty { it.path } } ?: "on internal storage"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
