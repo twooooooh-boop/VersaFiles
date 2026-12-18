@@ -28,6 +28,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FlipToBack
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -593,14 +599,20 @@ private fun appDetail(app: AppInfo, sort: AppSort, st: AppStats?, binary: Boolea
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun AppsScreen(vm: FileManagerViewModel) {
     val context = LocalContext.current
     val binary = LocalSettings.current.binaryUnits
     var chosen by remember { mutableStateOf<AppInfo?>(null) }
     var sortOpen by remember { mutableStateOf(false) }
+    var selMenu by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
     BackHandler { vm.closePage() }
+    BackHandler(enabled = vm.appSelected.isNotEmpty()) { vm.clearAppSelection() }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { vm.clearAppSelection() }
+    }
 
     val filtered = remember(vm.apps, vm.appQuery, vm.showSystemApps, vm.appSort, vm.appSortAsc, vm.appStats) {
         val q = vm.appQuery.trim().lowercase()
@@ -624,6 +636,72 @@ fun AppsScreen(vm: FileManagerViewModel) {
 
     Scaffold(
         topBar = {
+            val selectedApps = filtered.filter { it.pkg in vm.appSelected }
+            if (selectedApps.isNotEmpty()) {
+                TopAppBar(
+                    title = { Text("${selectedApps.size} selected") },
+                    navigationIcon = {
+                        IconButton(onClick = { vm.clearAppSelection() }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear selection")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { vm.selectApps(filtered.map { it.pkg }) }) {
+                            Icon(Icons.Default.SelectAll, contentDescription = "Select all")
+                        }
+                        Box {
+                            IconButton(onClick = { selMenu = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "More")
+                            }
+                            DropdownMenu(expanded = selMenu, onDismissRequest = { selMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Extract APKs to Downloads") },
+                                    leadingIcon = { Icon(Icons.Default.Android, contentDescription = null) },
+                                    onClick = {
+                                        selMenu = false
+                                        vm.clearAppSelection()
+                                        vm.backupApps(selectedApps)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Share APKs") },
+                                    leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                                    onClick = {
+                                        selMenu = false
+                                        shareFiles(context, selectedApps.map { File(it.apkPath) })
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Uninstall") },
+                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                                    onClick = {
+                                        selMenu = false
+                                        vm.clearAppSelection()
+                                        vm.uninstallApps(selectedApps)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Copy package names") },
+                                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                                    onClick = {
+                                        selMenu = false
+                                        clipboard.setText(AnnotatedString(selectedApps.joinToString("\n") { it.pkg }))
+                                        vm.showMessage("Package names copied")
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Invert selection") },
+                                    leadingIcon = { Icon(Icons.Default.FlipToBack, contentDescription = null) },
+                                    onClick = {
+                                        selMenu = false
+                                        vm.selectApps(filtered.map { it.pkg }.filter { it !in vm.appSelected })
+                                    }
+                                )
+                            }
+                        }
+                    }
+                )
+            } else
             TopAppBar(
                 title = { Text("Apps (${filtered.size})") },
                 navigationIcon = {
@@ -725,14 +803,28 @@ fun AppsScreen(vm: FileManagerViewModel) {
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(filtered, key = { it.pkg }) { app ->
+                        val isSel = app.pkg in vm.appSelected
+                        val bg = if (isSel) MaterialTheme.colorScheme.secondaryContainer
+                        else androidx.compose.ui.graphics.Color.Transparent
                         WithDivider(start = 76.dp) {
 Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { chosen = app }
+                                .background(bg)
+                                .combinedClickable(
+                                    onClick = {
+                                        if (vm.appSelected.isNotEmpty()) vm.toggleAppSelected(app.pkg)
+                                        else chosen = app
+                                    },
+                                    onLongClick = { vm.toggleAppSelected(app.pkg) }
+                                )
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (vm.appSelected.isNotEmpty()) {
+                                Checkbox(checked = isSel, onCheckedChange = null)
+                                Spacer(Modifier.width(12.dp))
+                            }
                             AppIcon(app.pkg)
                             Spacer(Modifier.width(16.dp))
                             Column(Modifier.weight(1f)) {

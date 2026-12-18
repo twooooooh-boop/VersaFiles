@@ -223,6 +223,15 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
         }
     }
     BackHandler(enabled = multi) { tabs.closeTab(tabs.active) }
+    val activeNow = androidx.compose.runtime.rememberUpdatedState(active)
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        val a = activeNow.value
+        BulkQueue.onResume(
+            context,
+            say = { t, label, act -> a.showMessage(t, label, act) },
+            reload = { a.loadApps() }
+        )
+    }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -395,25 +404,13 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 }
             }
         }
-        SnackbarHost(
+        SwipeSnackbarHost(
             snackbar,
             Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = if (miniVisible) 76.dp else 0.dp)
-        ) { data ->
-            key(data) {
-                val swipe = rememberSwipeToDismissBoxState()
-                LaunchedEffect(swipe.currentValue) {
-                    if (swipe.currentValue != SwipeToDismissBoxValue.Settled) data.dismiss()
-                }
-                SwipeToDismissBox(
-                    state = swipe,
-                    backgroundContent = {},
-                    content = { Snackbar(data) }
-                )
-            }
-        }
+        )
     }
 }
 
@@ -690,6 +687,18 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                         onClick = {
                                             moreOpen = false
                                             vm.openFileFlow(toItem(single), forceAsk = true)
+                                        }
+                                    )
+                                }
+                                if (selectedFiles.size > 1 &&
+                                    selectedFiles.all { it.isFile && it.extension.equals("apk", ignoreCase = true) }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Open with… (install all)") },
+                                        leadingIcon = { Icon(Icons.Default.OpenInNew, contentDescription = null) },
+                                        onClick = {
+                                            moreOpen = false
+                                            vm.openApkBatch(selectedFiles.map { toItem(it) })
                                         }
                                     )
                                 }

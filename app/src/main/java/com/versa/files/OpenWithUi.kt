@@ -237,7 +237,7 @@ fun OpenWithDialog(
         text = {
             Column {
                 Text(
-                    request.item.name,
+                    if (request.batch.size > 1) "${request.batch.size} APK files" else request.item.name,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -270,10 +270,12 @@ fun OpenWithDialog(
             ) { Text("JUST ONCE") }
         },
         confirmButton = {
-            TextButton(
-                enabled = selected != null,
-                onClick = { if (selected != null) onChoose(selected, true) }
-            ) { Text("ALWAYS") }
+            if (request.batch.isEmpty()) {
+                TextButton(
+                    enabled = selected != null,
+                    onClick = { if (selected != null) onChoose(selected, true) }
+                ) { Text("ALWAYS") }
+            }
         }
     )
 }

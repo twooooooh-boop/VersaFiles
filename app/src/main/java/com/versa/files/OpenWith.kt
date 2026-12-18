@@ -26,7 +26,9 @@ data class OpenRequest(
     val pool: List<FileItem>,
     val targets: List<OpenTarget>,
     val key: String,
-    val currentDefault: String?
+    val currentDefault: String?,
+    /** Not empty when several APKs are opened with one app (bulk install). */
+    val batch: List<FileItem> = emptyList()
 )
 
 @Immutable

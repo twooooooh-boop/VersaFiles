@@ -927,9 +927,31 @@ class FileManagerViewModel : ViewModel() {
         }
     }
 
+    /** Several APKs picked at once: choose an installer once, then they open one after another. */
+    fun openApkBatch(items: List<FileItem>) {
+        val ctx = appContext ?: return
+        val apks = items.filter { it.kind == FileKind.APK }
+        if (apks.isEmpty()) return
+        launchSafe {
+            val maxEdit = settings.editorMaxKb * 1024L
+            val targets = withContext(Dispatchers.IO) { OpenWith.targets(ctx, apks[0], maxEdit) }
+                .filter { !it.builtin }
+            if (targets.isEmpty()) {
+                showMessage("No app found to open these APKs")
+                return@launchSafe
+            }
+            openRequest = OpenRequest(apks[0], apks, targets, "apk", null, apks)
+        }
+    }
+
     fun chooseTarget(t: OpenTarget, always: Boolean) {
         val r = openRequest ?: return
         openRequest = null
+        if (r.batch.isNotEmpty()) {
+            appContext?.let { BulkQueue.startInstalls(it, r.batch.map { b -> b.file }, t) }
+            clearSelection()
+            return
+        }
         if (always) {
             val map = SharedState.defaults + (r.key to t.id)
             SharedState.defaults = map
@@ -2117,6 +2139,61 @@ class FileManagerViewModel : ViewModel() {
             appStats = withContext(Dispatchers.IO) { AppsRepo.stats(ctx, pkgs) }
             appStatsLoading = false
         }
+    }
+
+    var appSelected by mutableStateOf<Set<String>>(emptySet())
+
+    fun toggleAppSelected(pkg: String) {
+        appSelected = if (pkg in appSelected) appSelected - pkg else appSelected + pkg
+    }
+
+    fun selectApps(pkgs: Collection<String>) {
+        appSelected = pkgs.toSet()
+    }
+
+    fun clearAppSelection() {
+        appSelected = emptySet()
+    }
+
+    /** Extracts several apps in one task. Apps with split APKs get their own folder. */
+    fun backupApps(list: List<AppInfo>) {
+        if (list.size == 1) {
+            backupApp(list[0])
+            return
+        }
+        val p = TaskProgress()
+        runTask("Extracting ${list.size} APKs…", progress = p) {
+            val outDir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                "VersaFiles Apps"
+            )
+            outDir.mkdirs()
+            val all = list.flatMap { a -> listOf(File(a.apkPath)) + a.splits.map { File(it) } }
+            p.total = all.sumOf { it.length() }
+            p.itemsTotal = all.size
+            for (app in list) {
+                val safe = (app.label + "_" + app.version).replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val sources = listOf(File(app.apkPath)) + app.splits.map { File(it) }
+                if (sources.size == 1) {
+                    FileOps.copyFileTo(sources[0], FileOps.uniqueFile(outDir, "$safe.apk"), p)
+                } else {
+                    val dir = FileOps.uniqueFile(outDir, safe)
+                    dir.mkdirs()
+                    sources.forEach { FileOps.copyFileTo(it, File(dir, it.name), p) }
+                }
+            }
+            "Saved ${list.size} apps to Downloads/VersaFiles Apps"
+        }
+    }
+
+    fun uninstallApps(list: List<AppInfo>) {
+        val ctx = appContext ?: return
+        val pkgs = list.filter { !it.system }.map { it.pkg }
+        if (pkgs.isEmpty()) {
+            showMessage("System apps can't be uninstalled here")
+            return
+        }
+        BulkQueue.startRemovals(ctx, pkgs)
     }
 
     fun toggleSystemApps() {
