@@ -1354,7 +1354,10 @@ class FileManagerViewModel : ViewModel() {
     fun pasteMismatch(): String? {
         val cb = clipboard ?: return null
         val c = category ?: return null
-        val wrong = cb.files.filter { it.isFile && Categories.categoryOf(it) != c }
+        val wrong = cb.files.filter {
+            it.isFile && Categories.categoryOf(it) != c &&
+                !(c == Category.OTHERS && Categories.categoryOf(it) == null)
+        }
         if (wrong.isEmpty()) return null
         return wrong.map { Categories.categoryOf(it)?.label ?: "a regular folder" }.distinct().joinToString(", ")
     }

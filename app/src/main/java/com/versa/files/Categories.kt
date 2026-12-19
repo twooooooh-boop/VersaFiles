@@ -11,7 +11,8 @@ enum class Category(val label: String, val byFolder: Boolean = false) {
     AUDIO("Audio", true),
     DOCUMENTS("Documents", true),
     APKS("APKs"),
-    ARCHIVES("Archives")
+    ARCHIVES("Archives"),
+    OTHERS("Others")
 }
 
 object Categories {
@@ -36,6 +37,21 @@ object Categories {
             Category.DOCUMENTS -> likeAny(data, docExts)
             Category.APKS -> likeAny(data, listOf("apk"))
             Category.ARCHIVES -> likeAny(data, archiveExts)
+            Category.OTHERS -> {
+                // Everything that is not a picture, video or sound and fits no other category,
+                // leaving out the Android/ folder where apps keep their own data
+                val known = docExts + listOf("apk") + archiveExts
+                val notKnown = known.joinToString(" AND ") { "$data NOT LIKE ?" }
+                "$mediaType NOT IN (?,?,?) AND $data NOT LIKE ? AND $notKnown" to
+                    (
+                        arrayOf(
+                            MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
+                            MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString(),
+                            MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO.toString(),
+                            "%/Android/%"
+                        ) + known.map { "%.$it" }
+                        )
+            }
         }
     }
 
@@ -130,7 +146,7 @@ object Categories {
         Category.VIDEOS -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
         Category.AUDIO -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
         Category.DOCUMENTS -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
-        Category.APKS, Category.ARCHIVES -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        Category.APKS, Category.ARCHIVES, Category.OTHERS -> Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
     }
 
     /** Empty folders only show for a week, so old leftovers made by other apps do not clutter the lists. */

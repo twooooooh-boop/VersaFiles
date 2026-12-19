@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -167,6 +168,7 @@ private fun categoryIcon(c: Category): ImageVector = when (c) {
     Category.DOCUMENTS -> Icons.Default.Description
     Category.APKS -> Icons.Default.Android
     Category.ARCHIVES -> Icons.Default.FolderZip
+    Category.OTHERS -> Icons.Default.MoreHoriz
 }
 
 private fun categoryColor(c: Category): Color = when (c) {
@@ -176,6 +178,7 @@ private fun categoryColor(c: Category): Color = when (c) {
     Category.DOCUMENTS -> Color(0xFF1E88E5)
     Category.APKS -> Color(0xFF3DDC84)
     Category.ARCHIVES -> Color(0xFFF9A825)
+    Category.OTHERS -> Color(0xFF78909C)
 }
 
 /** Identifies one folder/category/home view for the slide transition; depth tells forward from backward. */
@@ -2104,6 +2107,7 @@ private fun CategoryGrid(
                         }
                     }
                 }
+                repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -2496,7 +2500,7 @@ private fun StorageBar(info: StorageInfo, stats: Map<Category, Pair<Long, Int>>,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         parts.forEach { (c, bytes) -> LegendDot(categoryColor(c), "${c.label} ${formatSize(bytes, binary)}") }
-        if (other > 0L) LegendDot(otherColor, "Other ${formatSize(other, binary)}")
+        if (other > 0L) LegendDot(otherColor, "System & apps ${formatSize(other, binary)}")
     }
 }
 
