@@ -105,7 +105,7 @@ class FtpClient {
             readListing("MLSD $dir", true)
         } catch (e: FtpException) {
             null
-        } ?: readListing("LIST $dir", false)
+        } ?: readListing("LIST $dir", false) ?: emptyList()
         return out.filter { it.name != "." && it.name != ".." && it.name.isNotEmpty() }
             .sortedWith(compareByDescending<FtpEntry> { it.isDir }.thenBy { it.name.lowercase() })
     }
