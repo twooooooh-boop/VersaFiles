@@ -695,6 +695,22 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     .padding(horizontal = 16.dp, vertical = 4.dp)
             ) { Text("Clear thumbnail cache") }
                 },
+                SettingEntry("Backup & restore", "Backup & restore export import save copy settings favorites automatic backup") {
+            val backupCtx = androidx.compose.ui.platform.LocalContext.current
+            val backupPrefs = remember { Prefs(backupCtx) }
+            OutlinedButton(
+                onClick = { vm.openBackup() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) { Text("Backup & restore") }
+            Text(
+                Backup.lastText(backupPrefs),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+            )
+                },
                 SettingEntry("Maintenance", "Reset all settings? Every option goes back to its default. Your files are not touched. Reset Reset all settings") {
             OutlinedButton(
                 onClick = {

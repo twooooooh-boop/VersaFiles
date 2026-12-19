@@ -87,6 +87,86 @@ class Prefs(context: Context) {
             ).apply()
         }
 
+    // ---------- backup and restore ----------
+
+    /** Settings and view options: every key a backup can carry as "settings". */
+    fun settingValues(): Map<String, Any> {
+        val out = LinkedHashMap<String, Any>()
+        for ((k, v) in sp.all) {
+            if (v != null && isSettingKey(k)) out[k] = v
+        }
+        return out
+    }
+
+    /** Writes settings keys right away (not in the background). With clearOthers the old ones go first. */
+    fun writeSettingValues(values: Map<String, Any>, clearOthers: Boolean) {
+        val e = sp.edit()
+        if (clearOthers) {
+            for (k in sp.all.keys) if (isSettingKey(k)) e.remove(k)
+        }
+        for ((k, v) in values) {
+            if (!isSettingKey(k)) continue
+            when (v) {
+                is Boolean -> e.putBoolean(k, v)
+                is Int -> e.putInt(k, v)
+                is Float -> e.putFloat(k, v)
+                is Long -> e.putLong(k, v)
+                is String -> e.putString(k, v)
+            }
+        }
+        e.commit()
+    }
+
+    /** 0 = off, 1 = daily, 2 = weekly. */
+    var autoMode: Int
+        get() = sp.getInt("auto_mode", 0)
+        set(value) {
+            sp.edit().putInt("auto_mode", value).apply()
+        }
+
+    var autoDir: String
+        get() = sp.getString("auto_dir", null) ?: defaultAutoDir()
+        set(value) {
+            sp.edit().putString("auto_dir", value).apply()
+        }
+
+    var autoKeep: Int
+        get() = sp.getInt("auto_keep", 5)
+        set(value) {
+            sp.edit().putInt("auto_keep", value).apply()
+        }
+
+    var autoLast: Long
+        get() = sp.getLong("auto_last", 0L)
+        set(value) {
+            sp.edit().putLong("auto_last", value).apply()
+        }
+
+    var autoHash: String
+        get() = sp.getString("auto_hash", "") ?: ""
+        set(value) {
+            sp.edit().putString("auto_hash", value).apply()
+        }
+
+    /** Empty when the last automatic backup worked. */
+    var autoFail: String
+        get() = sp.getString("auto_fail", "") ?: ""
+        set(value) {
+            sp.edit().putString("auto_fail", value).apply()
+        }
+
+    /** When the last backup file was exported by hand. */
+    var lastBackup: Long
+        get() = sp.getLong("last_backup", 0L)
+        set(value) {
+            sp.edit().putLong("last_backup", value).apply()
+        }
+
+    private fun defaultAutoDir(): String = java.io.File(
+        android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
+        "VersaFiles backups"
+    ).absolutePath
+
     private fun themeModeOf(name: String?): ThemeMode = try {
         if (name == null) ThemeMode.SYSTEM else ThemeMode.valueOf(name)
     } catch (e: Exception) {
@@ -165,5 +245,11 @@ class Prefs(context: Context) {
             .putInt("s_thumbmask", s.thumbMask)
             .putBoolean("s_confirmall", s.confirmDangerous)
             .apply()
+    }
+
+    companion object {
+        fun isSettingKey(k: String): Boolean =
+            k.startsWith("s_") || k == "sort" || k == "asc" || k == "hidden" || k == "grid" ||
+                k == "grid_cat" || k.startsWith("grid_cat_")
     }
 }

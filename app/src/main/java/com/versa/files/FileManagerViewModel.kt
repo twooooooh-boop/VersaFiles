@@ -31,7 +31,7 @@ enum class QuickFilter(val label: String, val kind: FileKind? = null) {
     VIDEO("Videos", FileKind.VIDEO)
 }
 
-enum class Page { FILES, TRASH, ANALYZER, DUPLICATES, CLEANER, CACHE, APPS, SHARE, ARCHIVE, ASSOCIATIONS, SEARCH, SETTINGS, FTP }
+enum class Page { FILES, TRASH, ANALYZER, DUPLICATES, CLEANER, CACHE, APPS, SHARE, ARCHIVE, ASSOCIATIONS, SEARCH, SETTINGS, FTP, BACKUP }
 
 data class PasteBuffer(val files: List<File>, val move: Boolean)
 
@@ -397,6 +397,17 @@ class FileManagerViewModel : ViewModel() {
         staging = TrashManager(sd)
         if (!SharedState.started) {
             SharedState.started = true
+            // A scheduled backup, if one is due
+            launchSafe {
+                withContext(Dispatchers.IO) {
+                    val v = try {
+                        app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
+                    } catch (e: Exception) {
+                        ""
+                    }
+                    Backup.runAutoIfDue(app, p, v)
+                }
+            }
             val days = settings.trashAutoEmptyDays
             viewModelScope.launch(Dispatchers.IO) {
                 try {
@@ -1370,6 +1381,20 @@ class FileManagerViewModel : ViewModel() {
 
     // ---------- favorites ----------
 
+    /** Several folders at once: removes them all when every one is already a favorite, otherwise adds the rest. */
+    fun toggleFavorites(dirs: List<File>) {
+        val paths = dirs.filter { it.isDirectory }.map { it.absolutePath }.distinct()
+        if (paths.isEmpty()) return
+        val allIn = paths.all { it in favorites }
+        favorites = if (allIn) favorites - paths.toSet() else favorites + paths.filter { it !in favorites }
+        prefs?.favorites = favorites
+        val n = paths.size
+        showMessage(
+            if (allIn) "Removed $n " + (if (n == 1) "folder" else "folders") + " from favorites"
+            else "Added $n " + (if (n == 1) "folder" else "folders") + " to favorites"
+        )
+    }
+
     fun toggleFavorite(dir: File) {
         val p = dir.absolutePath
         val adding = p !in favorites
@@ -2073,6 +2098,28 @@ class FileManagerViewModel : ViewModel() {
         analysis = null
         page = Page.ANALYZER
         startAnalysis()
+    }
+
+    fun openBackup() {
+        if (!navReady()) return
+        returnToSettings = page == Page.SETTINGS
+        page = Page.BACKUP
+    }
+
+    /** Reads everything a restore may have changed back from storage into the running app. */
+    fun afterRestore() {
+        val p = prefs ?: return
+        settings = p.loadSettings()
+        favorites = p.favorites
+        SharedState.defaults = p.openDefaults
+        SharedState.locationSorts = parseSortSpecs(p.locationSorts)
+        SharedState.quickCfg = p.quickConfig
+        sortBy = p.sortBy
+        ascending = p.ascending
+        showHidden = p.showHidden
+        viewMode = if (p.gridView) ViewMode.GRID else ViewMode.LIST
+        catViewModes = Category.entries.associateWith { if (p.catGrid(it)) ViewMode.GRID else ViewMode.LIST }
+        refresh()
     }
 
     fun openFtp() {

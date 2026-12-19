@@ -290,6 +290,7 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 Page.ASSOCIATIONS -> AssociationsScreen(active)
                 Page.SETTINGS -> SettingsScreen(active)
                 Page.FTP -> FtpScreen(active)
+                Page.BACKUP -> BackupScreen(active)
                 Page.SEARCH, Page.FILES -> Box(Modifier.fillMaxSize())
             }
         }
@@ -715,6 +716,23 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                         onClick = {
                                             moreOpen = false
                                             vm.openApkBatch(selectedFiles.map { toItem(it) })
+                                        }
+                                    )
+                                }
+                                if (selectedFiles.size > 1 && selectedFiles.all { it.isDirectory }) {
+                                    val allFav = selectedFiles.all { it.absolutePath in vm.favorites }
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (allFav) "Remove ${selectedFiles.size} folders from favorites"
+                                                else "Add ${selectedFiles.size} folders to favorites"
+                                            )
+                                        },
+                                        leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) },
+                                        onClick = {
+                                            moreOpen = false
+                                            vm.toggleFavorites(selectedFiles)
+                                            vm.clearSelection()
                                         }
                                     )
                                 }
