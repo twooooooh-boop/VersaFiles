@@ -211,7 +211,8 @@ fun TrashScreen(vm: FileManagerViewModel) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
-                LazyColumn(Modifier.fillMaxSize()) {
+                val lazyState1 = androidx.compose.foundation.lazy.rememberLazyListState()
+                LazyColumn(Modifier.fillMaxSize().thumbFor(lazyState1), state = lazyState1) {
                     items(sorted, key = { it.folder.absolutePath }) { e ->
                         val item = remember(e.item) { toItem(e.item) }
                         WithDivider(start = 76.dp) {
@@ -339,7 +340,8 @@ fun AnalyzerScreen(vm: FileManagerViewModel) {
                     Text("Scanning… ${vm.scannedCount} files")
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize()) {
+                val lazyState2 = androidx.compose.foundation.lazy.rememberLazyListState()
+                LazyColumn(Modifier.fillMaxSize().thumbFor(lazyState2), state = lazyState2) {
                     item {
                         Column(Modifier.padding(16.dp)) {
                             Text(
@@ -494,7 +496,8 @@ fun DuplicatesScreen(vm: FileManagerViewModel) {
                     Text("No duplicates found", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize()) {
+                val lazyState3 = androidx.compose.foundation.lazy.rememberLazyListState()
+                LazyColumn(Modifier.fillMaxSize().thumbFor(lazyState3), state = lazyState3) {
                     vm.dupGroups.forEach { g ->
                         item(key = "h:${g.key}") {
                             Row(
@@ -651,7 +654,7 @@ fun AppsScreen(vm: FileManagerViewModel) {
     }
     val appsFade by androidx.compose.animation.core.animateFloatAsState(
         if (appsResetting) 0f else 1f,
-        androidx.compose.animation.core.tween(250),
+        androidx.compose.animation.core.tween(Motion.SMALL),
         label = "appsFade"
     )
     val clipboard = LocalClipboardManager.current
@@ -873,10 +876,11 @@ fun AppsScreen(vm: FileManagerViewModel) {
                 }
             } else {
                 Box(Modifier.fillMaxSize()) {
-                androidx.compose.runtime.key(appsEpoch) {
+                if (!appsResetting) androidx.compose.runtime.key(appsEpoch) {
+                val appsState = androidx.compose.foundation.lazy.rememberLazyListState()
                 LazyColumn(
-                    Modifier.fillMaxSize().alpha(appsFade),
-                    state = androidx.compose.foundation.lazy.rememberLazyListState()
+                    Modifier.fillMaxSize().thumbFor(appsState).alpha(appsFade),
+                    state = appsState
                 ) {
                     items(filtered, key = { it.pkg }) { app ->
                         val isSel = app.pkg in vm.appSelected

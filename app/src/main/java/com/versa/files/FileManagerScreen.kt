@@ -7,6 +7,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -232,6 +233,9 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
         }
     }
     BackHandler(enabled = multi) { tabs.closeTab(tabs.active) }
+    // Leaving a screen drops focus so the keyboard never hangs over the next one
+    val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(active.page) { focusMgr.clearFocus() }
     val activeNow = androidx.compose.runtime.rememberUpdatedState(active)
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         val a = activeNow.value
@@ -263,12 +267,12 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 val t = if (pop) {
                     // The page underneath is already solid; the leaving page sinks and fades away
                     EnterTransition.None togetherWith
-                        (slideOutVertically(tween(260, easing = ease)) { it / 5 } + fadeOut(tween(220)))
+                        (slideOutVertically(tween(Motion.EXIT, easing = ease)) { it / 5 } + fadeOut(tween(Motion.EXIT)))
                 } else {
                     // The old page must stay on screen while the new one rises and fades in. With no exit
                     // animation Compose drops it instantly, so it gets one that is visually opaque (0.999 alpha).
-                    (slideInVertically(tween(320, easing = ease)) { it / 5 } + fadeIn(tween(260))) togetherWith
-                        fadeOut(tween(340), targetAlpha = 0.999f)
+                    (slideInVertically(tween(Motion.ENTER, easing = ease)) { it / 5 } + fadeIn(tween(Motion.FADE_IN, delayMillis = Motion.FADE_IN_DELAY))) togetherWith
+                        fadeOut(tween(Motion.ENTER), targetAlpha = 0.999f)
                 }
                 t.apply { targetContentZIndex = if (pop) 0f else 1f }
             },
@@ -420,7 +424,8 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
             Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = if (miniVisible) 76.dp else 0.dp)
+                .imePadding()
+                .padding(bottom = if (miniVisible) 156.dp else 80.dp)
         )
     }
 }
@@ -548,7 +553,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
         when {
             vm.selected.isNotEmpty() -> vm.toggleSelect(item.path)
             item.isDir && cat != null && cat.byFolder -> vm.openCategoryFolder(item.file)
-            item.isDir -> vm.open(item.file)
+            item.isDir -> vm.openTapped(item.file)
             item.nameKey.endsWith(".vfenc") -> dialog = UiDialog.Decrypt(item.file)
             else -> vm.openFileFlow(item)
         }
@@ -816,7 +821,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                     .focusRequester(focus)
                             )
                         } else {
-                            Crossfade(targetState = title, animationSpec = tween(200), label = "title") { t ->
+                            Crossfade(targetState = title, animationSpec = tween(Motion.TITLE), label = "title") { t ->
                                 Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -1172,9 +1177,9 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                 targetState = NavFrame(liveKey, liveDepth),
                 modifier = Modifier.fillMaxSize(),
                 transitionSpec = {
-                    val enter = slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 12 } +
-                        fadeIn(tween(220, delayMillis = 60))
-                    enter togetherWith fadeOut(tween(140))
+                    val enter = slideInVertically(tween(Motion.ENTER, easing = FastOutSlowInEasing)) { it / 12 } +
+                        fadeIn(tween(Motion.FADE_IN, delayMillis = Motion.FADE_IN_DELAY))
+                    enter togetherWith fadeOut(tween(Motion.FADE_OUT))
                 },
                 label = "folder"
             ) { frame ->
@@ -1197,22 +1202,9 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                 val epoch0 = remember(locKey) { vm.sortEpoch }
                 val sortFade by androidx.compose.animation.core.animateFloatAsState(
                     if (vm.sortBusy) 0f else 1f,
-                    tween(250),
+                    tween(Motion.SMALL),
                     label = "sortFade"
                 )
-                // After a sort change the list is hidden until the new order has loaded, then it fades in
-                LaunchedEffect(vm.sortBusy, vm.loading) {
-                    if (vm.sortBusy && !vm.loading) {
-                        kotlinx.coroutines.delay(300)
-                        vm.sortFinished()
-                    }
-                }
-                LaunchedEffect(vm.sortBusy) {
-                    if (vm.sortBusy) {
-                        kotlinx.coroutines.delay(6000)
-                        vm.sortFinished()
-                    }
-                }
                 PullToRefreshBox(
                     isRefreshing = pulling,
                     onRefresh = {
@@ -1237,6 +1229,8 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                     Box(Modifier.fillMaxSize().alpha(sortFade)) {
+                    // The list is not even built while the new order loads, so it starts at the top
+                    if (!vm.sortBusy) {
                     if (snap.items.isEmpty()) {
 Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         Box(Modifier.fillMaxWidth().padding(top = 120.dp), contentAlignment = Alignment.TopCenter) {
@@ -1272,7 +1266,7 @@ Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 if (idx >= 0) listState.animateScrollToItem((idx - 2).coerceAtLeast(0))
                             }
                         }
-                        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                        LazyColumn(Modifier.fillMaxSize().thumbFor(listState), state = listState) {
                             items(snap.items, key = { it.path }) { item ->
                                 WithDivider(Modifier.animateItem(), start = (when (settings.thumbSize) { 0 -> 36.dp; 2 -> 56.dp; else -> 44.dp } + 32.dp)) {
 FileRow(
@@ -1316,7 +1310,7 @@ FileRow(
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(cell),
                             state = gridState,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().thumbFor(gridState),
                             contentPadding = PaddingValues(8.dp)
                         ) {
                             gridItems(snap.items, key = { it.path }) { item ->
@@ -1334,6 +1328,7 @@ FileRow(
                                 )
                             }
                         }
+                    }
                     }
                     }
                     if (vm.sortBusy) {
@@ -2235,13 +2230,13 @@ private fun HomeContent(
             homeState.firstVisibleItemIndex to homeState.firstVisibleItemScrollOffset
         }.collect { vm.saveScroll("home", it.first, it.second) }
     }
-    LazyColumn(Modifier.fillMaxSize(), state = homeState) {
+    LazyColumn(Modifier.fillMaxSize().thumbFor(homeState), state = homeState) {
         item { SearchPill(onClick = { vm.openSearch(null) }) }
         item { SectionTitle("Storage") }
         items(spaces) { info ->
             val used = if (info.total > 0) (info.total - info.free).toFloat() / info.total.toFloat() else 0f
             Card(
-                onClick = { vm.open(info.root.dir) },
+                onClick = { vm.openTapped(info.root.dir) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -2324,7 +2319,7 @@ private fun HomeContent(
             items(vm.favorites.size, key = { "fav:" + vm.favorites[it] }) { i ->
                 val path = vm.favorites[i]
                 val f = File(path)
-                GroupedRow(i == 0, i == vm.favorites.lastIndex, { vm.open(f) }, 54.dp) {
+                GroupedRow(i == 0, i == vm.favorites.lastIndex, { vm.openTapped(f) }, 54.dp) {
                     Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {

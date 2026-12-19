@@ -533,6 +533,21 @@ class FileManagerViewModel : ViewModel() {
         return c == r || c.startsWith(r + File.separator)
     }
 
+    private var lastNavAt = 0L
+
+    /** False for a second tap within 300 ms of the last page or category opening. */
+    private fun navReady(): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastNavAt < 300L) return false
+        lastNavAt = now
+        return true
+    }
+
+    /** A folder tapped in a list or on home: a second tap in quick succession is ignored. */
+    fun openTapped(dir: File) {
+        if (navReady()) open(dir)
+    }
+
     fun openQuick(dir: File) {
         open(dir)
         quickRoot = dir
@@ -572,6 +587,7 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun openCategory(c: Category) {
+        if (!navReady()) return
         quickRoot = null
         scrollMemory.keys.removeAll { it.startsWith("cat:" + c.name + "|") }
         loadJob?.cancel()
@@ -839,13 +855,23 @@ class FileManagerViewModel : ViewModel() {
     var sortBusy by mutableStateOf(false)
         private set
 
+    private var sortJob: Job? = null
+
+    /** Hides the list until the new order is fully loaded, then shows it again from the top. */
     private fun sortStarted() {
         sortEpoch += 1
         sortBusy = true
-    }
-
-    fun sortFinished() {
-        sortBusy = false
+        sortJob?.cancel()
+        sortJob = launchSafe {
+            delay(150)
+            var waited = 0
+            while (loading && waited < 200) {
+                delay(50)
+                waited++
+            }
+            delay(300)
+            sortBusy = false
+        }
     }
 
     fun setSort(s: SortBy) {
@@ -1130,6 +1156,7 @@ class FileManagerViewModel : ViewModel() {
     // ---------- file associations ----------
 
     fun openAssociations() {
+        if (!navReady()) return
         returnToSettings = page == Page.SETTINGS
         page = Page.ASSOCIATIONS
     }
@@ -1170,6 +1197,7 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun openAudioScreen() {
+        if (!navReady()) return
         audioOpen = true
     }
 
@@ -1973,11 +2001,13 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun openSettings() {
+        if (!navReady()) return
         settingsScroll = androidx.compose.foundation.ScrollState(0)
         page = Page.SETTINGS
     }
 
     fun openTrash() {
+        if (!navReady()) return
         returnToSettings = page == Page.SETTINGS
         page = Page.TRASH
         loadTrash()
@@ -2038,6 +2068,7 @@ class FileManagerViewModel : ViewModel() {
     var analysisRoot by mutableStateOf<File?>(null)
 
     fun openAnalyzer(root: File? = null) {
+        if (!navReady()) return
         analysisRoot = root
         analysis = null
         page = Page.ANALYZER
@@ -2045,6 +2076,7 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun openFtp() {
+        if (!navReady()) return
         page = Page.FTP
     }
 
@@ -2066,6 +2098,7 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun openDuplicates() {
+        if (!navReady()) return
         page = Page.DUPLICATES
         startDuplicateScan()
     }
@@ -2115,10 +2148,12 @@ class FileManagerViewModel : ViewModel() {
     // ---------- cleaner ----------
 
     fun openCache() {
+        if (!navReady()) return
         page = Page.CACHE
     }
 
     fun openCleaner() {
+        if (!navReady()) return
         page = Page.CLEANER
         startCleanScan()
     }
@@ -2170,6 +2205,7 @@ class FileManagerViewModel : ViewModel() {
     // ---------- Wi-Fi share ----------
 
     fun openShare(folder: File?) {
+        if (!navReady()) return
         shareTarget = folder ?: Environment.getExternalStorageDirectory()
         page = Page.SHARE
     }
@@ -2177,6 +2213,7 @@ class FileManagerViewModel : ViewModel() {
     // ---------- apps ----------
 
     fun openApps() {
+        if (!navReady()) return
         page = Page.APPS
         if (apps.isEmpty()) loadApps()
     }
