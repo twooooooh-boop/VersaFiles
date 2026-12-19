@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.FilterChip
@@ -170,6 +171,8 @@ private fun categoryIcon(c: Category): ImageVector = when (c) {
     Category.ARCHIVES -> Icons.Default.FolderZip
     Category.OTHERS -> Icons.Default.MoreHoriz
 }
+
+private val appsColor = Color(0xFF00ACC1)
 
 private fun categoryColor(c: Category): Color = when (c) {
     Category.IMAGES -> Color(0xFF43A047)
@@ -1247,6 +1250,12 @@ Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 if (idx >= 0) listState.animateScrollToItem((idx - 2).coerceAtLeast(0))
                             }
                         }
+                        LaunchedEffect(vm.sortResetPending, vm.items, vm.loading) {
+                            if (vm.sortResetPending) {
+                                listState.scrollToItem(0)
+                                if (!vm.loading) vm.sortScrollDone()
+                            }
+                        }
                         LazyColumn(Modifier.fillMaxSize(), state = listState) {
                             items(snap.items, key = { it.path }) { item ->
                                 WithDivider(Modifier.animateItem(), start = (when (settings.thumbSize) { 0 -> 36.dp; 2 -> 56.dp; else -> 44.dp } + 32.dp)) {
@@ -1286,6 +1295,12 @@ FileRow(
                             if (focusTarget != null) {
                                 val idx = vm.items.indexOfFirst { it.path == focusTarget }
                                 if (idx >= 0) gridState.animateScrollToItem((idx - 3).coerceAtLeast(0))
+                            }
+                        }
+                        LaunchedEffect(vm.sortResetPending, vm.items, vm.loading) {
+                            if (vm.sortResetPending) {
+                                gridState.scrollToItem(0)
+                                if (!vm.loading) vm.sortScrollDone()
                             }
                         }
                         LazyVerticalGrid(
@@ -2049,21 +2064,31 @@ private fun CategoryGrid(
     stats: Map<Category, Pair<Long, Int>>,
     loading: Set<Category>,
     binary: Boolean,
+    appCount: Int,
+    appBytes: Long,
+    appsBusy: Boolean,
+    onOpenApps: () -> Unit,
     onOpen: (Category) -> Unit
 ) {
+    // Apps sit right after APKs; a null tile is the Apps tile
+    val tiles = ArrayList<Category?>()
+    Category.entries.forEach {
+        tiles.add(it)
+        if (it == Category.APKS) tiles.add(null)
+    }
     Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
     ) {
-        Category.entries.chunked(3).forEach { rowItems ->
+        tiles.chunked(3).forEach { rowItems ->
             Row(Modifier.fillMaxWidth()) {
                 rowItems.forEach { c ->
                     Column(
                         Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable { onOpen(c) }
+                            .clickable { if (c != null) onOpen(c) else onOpenApps() }
                             .padding(vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -2071,15 +2096,19 @@ private fun CategoryGrid(
                             Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(categoryColor(c).copy(alpha = 0.15f)),
+                                .background((if (c != null) categoryColor(c) else appsColor).copy(alpha = 0.15f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(categoryIcon(c), contentDescription = null, tint = categoryColor(c))
+                            if (c != null) {
+                                Icon(categoryIcon(c), contentDescription = null, tint = categoryColor(c))
+                            } else {
+                                Icon(Icons.Default.Apps, contentDescription = null, tint = appsColor)
+                            }
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text(c.label, style = MaterialTheme.typography.labelMedium)
-                        val s = stats[c]
-                        val busy = c in loading
+                        Text(c?.label ?: "Apps", style = MaterialTheme.typography.labelMedium)
+                        val s = if (c != null) stats[c] else if (appCount > 0) appBytes to appCount else null
+                        val busy = if (c != null) c in loading else appsBusy && appCount == 0
                         if (s != null || busy) {
                             Row(
                                 Modifier
@@ -2165,7 +2194,6 @@ private fun HomeContent(
 
     val tools = listOf(
         ToolDef(Icons.Default.Delete, if (vm.trashCount > 0) "Trash (${vm.trashCount})" else "Trash") { vm.openTrash() },
-        ToolDef(Icons.Default.Android, "Apps") { vm.openApps() },
         ToolDef(Icons.Default.PieChart, "Storage analyzer") { vm.openAnalyzer() },
         ToolDef(Icons.Default.ContentCopy, "Duplicate finder") { vm.openDuplicates() },
         ToolDef(Icons.Default.CleaningServices, "Cleaner") { vm.openCleaner() },
@@ -2268,6 +2296,10 @@ private fun HomeContent(
                     stats = vm.categoryStats,
                     loading = vm.categoryLoading,
                     binary = st.binaryUnits,
+                    appCount = vm.apps.count { !it.system },
+                    appBytes = vm.apps.filter { !it.system }.sumOf { it.size },
+                    appsBusy = vm.appsLoading,
+                    onOpenApps = { vm.openApps() },
                     onOpen = { vm.openCategory(it) }
                 )
             }

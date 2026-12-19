@@ -71,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -628,6 +629,8 @@ fun AppsScreen(vm: FileManagerViewModel) {
     var chosen by remember { mutableStateOf<AppInfo?>(null) }
     var sortOpen by remember { mutableStateOf(false) }
     var selMenu by remember { mutableStateOf(false) }
+    val appsListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(vm.appSort, vm.appSortAsc) { appsListState.scrollToItem(0) }
     val clipboard = LocalClipboardManager.current
     BackHandler { vm.closePage() }
     BackHandler(enabled = vm.appSelected.isNotEmpty()) { vm.clearAppSelection() }
@@ -724,7 +727,16 @@ fun AppsScreen(vm: FileManagerViewModel) {
                 )
             } else
             TopAppBar(
-                title = { Text("Apps (${filtered.size})") },
+                title = {
+                    Column {
+                        Text("Apps (${filtered.size})")
+                        Text(
+                            formatSize(filtered.sumOf { it.size }, binary) + " total",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = vm::closePage) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -828,7 +840,7 @@ fun AppsScreen(vm: FileManagerViewModel) {
                     CircularProgressIndicator()
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), state = appsListState) {
                     items(filtered, key = { it.pkg }) { app ->
                         val isSel = app.pkg in vm.appSelected
                         val bg = if (isSel) MaterialTheme.colorScheme.secondaryContainer
@@ -862,7 +874,14 @@ Row(
                                     style = MaterialTheme.typography.bodyLarge
                                 )
                                 Text(
-                                    "${app.pkg}  ·  ${appDetail(app, vm.appSort, vm.appStats[app.pkg], binary)}",
+                                    app.pkg,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    appDetail(app, vm.appSort, vm.appStats[app.pkg], binary),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodySmall,

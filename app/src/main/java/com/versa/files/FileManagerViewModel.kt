@@ -623,6 +623,8 @@ class FileManagerViewModel : ViewModel() {
 
     private fun loadCategoryStats() {
         val ctx = appContext ?: return
+        // The Apps tile on the home screen shows how many apps there are and how much space they take
+        loadApps()
         val hidden = showHidden
         statsJob?.cancel()
         val gen = ++statsGen
@@ -829,7 +831,15 @@ class FileManagerViewModel : ViewModel() {
         selected = emptySet()
     }
 
+    /** True after a sort change until the list has reloaded and jumped back to the top. */
+    var sortResetPending by mutableStateOf(false)
+
+    fun sortScrollDone() {
+        sortResetPending = false
+    }
+
     fun setSort(s: SortBy) {
+        sortResetPending = true
         if (sortBy == s) {
             ascending = !ascending
         } else {
@@ -842,6 +852,7 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun setSortOrder(s: SortBy, asc: Boolean) {
+        sortResetPending = true
         sortBy = s
         ascending = asc
         prefs?.sortBy = s
@@ -896,6 +907,7 @@ class FileManagerViewModel : ViewModel() {
     }
 
     private fun storeLocationSort(key: String, spec: SortSpec) {
+        sortResetPending = true
         val m = LinkedHashMap(SharedState.locationSorts)
         m.remove(key)
         m[key] = spec
@@ -908,6 +920,7 @@ class FileManagerViewModel : ViewModel() {
 
     fun clearLocationSort() {
         val key = sortKey() ?: return
+        sortResetPending = true
         val m = LinkedHashMap(SharedState.locationSorts)
         m.remove(key)
         SharedState.locationSorts = m
