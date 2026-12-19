@@ -167,7 +167,13 @@ fun TrashScreen(vm: FileManagerViewModel) {
                 }
             )
         }
-    ) { padding ->
+    ) { padding0 ->
+        PullRefresh(
+            busy = false,
+            onRefresh = { vm.loadTrash() },
+            modifier = Modifier.padding(padding0).fillMaxSize()
+        ) {
+        val padding = androidx.compose.foundation.layout.PaddingValues(0.dp)
         Column(
             Modifier
                 .padding(padding)
@@ -254,7 +260,8 @@ Row(
                 }
             }
         }
-    }
+        }
+}
 
     if (confirmEmpty) {
         AlertDialog(
@@ -306,7 +313,13 @@ fun AnalyzerScreen(vm: FileManagerViewModel) {
                 }
             )
         }
-    ) { padding ->
+    ) { padding0 ->
+        PullRefresh(
+            busy = vm.analyzing,
+            onRefresh = { vm.startAnalysis() },
+            modifier = Modifier.padding(padding0).fillMaxSize()
+        ) {
+        val padding = androidx.compose.foundation.layout.PaddingValues(0.dp)
         val result = vm.analysis
         Box(
             Modifier
@@ -393,7 +406,8 @@ Row(
                 }
             }
         }
-    }
+        }
+}
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -446,7 +460,13 @@ fun DuplicatesScreen(vm: FileManagerViewModel) {
                 }
             )
         }
-    ) { padding ->
+    ) { padding0 ->
+        PullRefresh(
+            busy = vm.dupScanning,
+            onRefresh = { vm.startDuplicateScan() },
+            modifier = Modifier.padding(padding0).fillMaxSize()
+        ) {
+        val padding = androidx.compose.foundation.layout.PaddingValues(0.dp)
         Box(
             Modifier
                 .padding(padding)
@@ -534,7 +554,8 @@ Row(
                 }
             }
         }
-    }
+        }
+}
 }
 
 private object AppIcons {
@@ -778,7 +799,13 @@ fun AppsScreen(vm: FileManagerViewModel) {
                 }
             )
         }
-    ) { padding ->
+    ) { padding0 ->
+        PullRefresh(
+            busy = vm.appsLoading,
+            onRefresh = { vm.loadApps() },
+            modifier = Modifier.padding(padding0).fillMaxSize()
+        ) {
+        val padding = androidx.compose.foundation.layout.PaddingValues(0.dp)
         Column(
             Modifier
                 .padding(padding)
@@ -848,7 +875,8 @@ Row(
                 }
             }
         }
-    }
+        }
+}
 
     chosen?.let { app ->
         AlertDialog(

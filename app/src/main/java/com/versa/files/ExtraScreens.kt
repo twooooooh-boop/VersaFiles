@@ -198,7 +198,13 @@ fun CleanerScreen(vm: FileManagerViewModel) {
                 }
             }
         }
-    ) { padding ->
+    ) { padding0 ->
+        PullRefresh(
+            busy = vm.cleanScanning,
+            onRefresh = { vm.startCleanScan() },
+            modifier = Modifier.padding(padding0).fillMaxSize()
+        ) {
+        val padding = androidx.compose.foundation.layout.PaddingValues(0.dp)
         Box(
             Modifier
                 .padding(padding)
@@ -294,7 +300,8 @@ Row(
                 }
             }
         }
-    }
+        }
+}
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

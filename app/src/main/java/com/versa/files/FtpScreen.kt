@@ -170,7 +170,13 @@ fun FtpScreen(vm: FileManagerViewModel) {
                 }
             )
         }
-    ) { padding ->
+    ) { padding0 ->
+        PullRefresh(
+            busy = busy,
+            onRefresh = { path?.let { load(it) } },
+            modifier = Modifier.padding(padding0).fillMaxSize()
+        ) {
+        val padding = androidx.compose.foundation.layout.PaddingValues(0.dp)
         Column(
             Modifier
                 .padding(padding)
@@ -285,7 +291,8 @@ fun FtpScreen(vm: FileManagerViewModel) {
                 }
             }
         }
-    }
+        }
+}
 
     ask?.let { e ->
         AlertDialog(
