@@ -71,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.alpha
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -629,8 +630,30 @@ fun AppsScreen(vm: FileManagerViewModel) {
     var chosen by remember { mutableStateOf<AppInfo?>(null) }
     var sortOpen by remember { mutableStateOf(false) }
     var selMenu by remember { mutableStateOf(false) }
-    val appsListState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(vm.appSort, vm.appSortAsc) { appsListState.scrollToItem(0) }
+    // Changing the sort hides the list, shows a spinner and fades a fresh list in from the top
+    var appsResetting by remember { mutableStateOf(false) }
+    var appsEpoch by remember { mutableStateOf(0) }
+    var appsSortSeen by remember { mutableStateOf(false) }
+    LaunchedEffect(vm.appSort, vm.appSortAsc) {
+        if (!appsSortSeen) {
+            appsSortSeen = true
+            return@LaunchedEffect
+        }
+        appsResetting = true
+        appsEpoch += 1
+        kotlinx.coroutines.delay(350)
+        var waited = 0
+        while (vm.appStatsLoading && vm.appSort.needsStats && waited < 50) {
+            kotlinx.coroutines.delay(100)
+            waited++
+        }
+        appsResetting = false
+    }
+    val appsFade by androidx.compose.animation.core.animateFloatAsState(
+        if (appsResetting) 0f else 1f,
+        androidx.compose.animation.core.tween(250),
+        label = "appsFade"
+    )
     val clipboard = LocalClipboardManager.current
     BackHandler { vm.closePage() }
     BackHandler(enabled = vm.appSelected.isNotEmpty()) { vm.clearAppSelection() }
@@ -663,7 +686,16 @@ fun AppsScreen(vm: FileManagerViewModel) {
             val selectedApps = filtered.filter { it.pkg in vm.appSelected }
             if (selectedApps.isNotEmpty()) {
                 TopAppBar(
-                    title = { Text("${selectedApps.size} selected") },
+                    title = {
+                        Column {
+                            Text("${selectedApps.size} selected")
+                            Text(
+                                formatSize(selectedApps.sumOf { it.size }, binary),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
                     navigationIcon = {
                         IconButton(onClick = { vm.clearAppSelection() }) {
                             Icon(Icons.Default.Close, contentDescription = "Clear selection")
@@ -840,7 +872,12 @@ fun AppsScreen(vm: FileManagerViewModel) {
                     CircularProgressIndicator()
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize(), state = appsListState) {
+                Box(Modifier.fillMaxSize()) {
+                androidx.compose.runtime.key(appsEpoch) {
+                LazyColumn(
+                    Modifier.fillMaxSize().alpha(appsFade),
+                    state = androidx.compose.foundation.lazy.rememberLazyListState()
+                ) {
                     items(filtered, key = { it.pkg }) { app ->
                         val isSel = app.pkg in vm.appSelected
                         val bg = if (isSel) MaterialTheme.colorScheme.secondaryContainer
@@ -891,6 +928,11 @@ Row(
                         }
 }
                     }
+                }
+                }
+                if (appsResetting) {
+                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                }
                 }
             }
         }

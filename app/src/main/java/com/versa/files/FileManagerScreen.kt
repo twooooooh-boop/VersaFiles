@@ -7,6 +7,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -1193,6 +1194,25 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
             } else {
                 var pulling by remember { mutableStateOf(false) }
                 LaunchedEffect(vm.loading) { if (!vm.loading) pulling = false }
+                val epoch0 = remember(locKey) { vm.sortEpoch }
+                val sortFade by androidx.compose.animation.core.animateFloatAsState(
+                    if (vm.sortBusy) 0f else 1f,
+                    tween(250),
+                    label = "sortFade"
+                )
+                // After a sort change the list is hidden until the new order has loaded, then it fades in
+                LaunchedEffect(vm.sortBusy, vm.loading) {
+                    if (vm.sortBusy && !vm.loading) {
+                        kotlinx.coroutines.delay(300)
+                        vm.sortFinished()
+                    }
+                }
+                LaunchedEffect(vm.sortBusy) {
+                    if (vm.sortBusy) {
+                        kotlinx.coroutines.delay(6000)
+                        vm.sortFinished()
+                    }
+                }
                 PullToRefreshBox(
                     isRefreshing = pulling,
                     onRefresh = {
@@ -1215,6 +1235,8 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                     if (vm.filterActive) {
                         FilterBar(vm)
                     }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                    Box(Modifier.fillMaxSize().alpha(sortFade)) {
                     if (snap.items.isEmpty()) {
 Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         Box(Modifier.fillMaxWidth().padding(top = 120.dp), contentAlignment = Alignment.TopCenter) {
@@ -1234,8 +1256,8 @@ Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         }
 }
                     } else if (vm.activeViewMode == ViewMode.LIST) {
-                        val listState = remember(locKey) {
-                            val saved = vm.savedScroll(locKey)
+                        val listState = remember(locKey, vm.sortEpoch) {
+                            val saved = if (vm.sortEpoch != epoch0) 0 to 0 else vm.savedScroll(locKey)
                             androidx.compose.foundation.lazy.LazyListState(saved.first, saved.second)
                         }
                         LaunchedEffect(listState, locKey) {
@@ -1248,12 +1270,6 @@ Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             if (focusTarget != null) {
                                 val idx = vm.items.indexOfFirst { it.path == focusTarget }
                                 if (idx >= 0) listState.animateScrollToItem((idx - 2).coerceAtLeast(0))
-                            }
-                        }
-                        LaunchedEffect(vm.sortResetPending, vm.items, vm.loading) {
-                            if (vm.sortResetPending) {
-                                listState.scrollToItem(0)
-                                if (!vm.loading) vm.sortScrollDone()
                             }
                         }
                         LazyColumn(Modifier.fillMaxSize(), state = listState) {
@@ -1281,8 +1297,8 @@ FileRow(
                             2 -> 136.dp
                             else -> 108.dp
                         }
-                        val gridState = remember(locKey) {
-                            val saved = vm.savedScroll(locKey)
+                        val gridState = remember(locKey, vm.sortEpoch) {
+                            val saved = if (vm.sortEpoch != epoch0) 0 to 0 else vm.savedScroll(locKey)
                             androidx.compose.foundation.lazy.grid.LazyGridState(saved.first, saved.second)
                         }
                         LaunchedEffect(gridState, locKey) {
@@ -1295,12 +1311,6 @@ FileRow(
                             if (focusTarget != null) {
                                 val idx = vm.items.indexOfFirst { it.path == focusTarget }
                                 if (idx >= 0) gridState.animateScrollToItem((idx - 3).coerceAtLeast(0))
-                            }
-                        }
-                        LaunchedEffect(vm.sortResetPending, vm.items, vm.loading) {
-                            if (vm.sortResetPending) {
-                                gridState.scrollToItem(0)
-                                if (!vm.loading) vm.sortScrollDone()
                             }
                         }
                         LazyVerticalGrid(
@@ -1324,6 +1334,11 @@ FileRow(
                                 )
                             }
                         }
+                    }
+                    }
+                    if (vm.sortBusy) {
+                        CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    }
                     }
                 }
                 }

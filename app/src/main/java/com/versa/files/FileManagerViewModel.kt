@@ -831,15 +831,25 @@ class FileManagerViewModel : ViewModel() {
         selected = emptySet()
     }
 
-    /** True after a sort change until the list has reloaded and jumped back to the top. */
-    var sortResetPending by mutableStateOf(false)
+    /** Goes up on every sort change; lists are rebuilt from the top when it does. */
+    var sortEpoch by mutableStateOf(0)
+        private set
 
-    fun sortScrollDone() {
-        sortResetPending = false
+    /** True from a sort change until the new order has loaded and the list fades back in. */
+    var sortBusy by mutableStateOf(false)
+        private set
+
+    private fun sortStarted() {
+        sortEpoch += 1
+        sortBusy = true
+    }
+
+    fun sortFinished() {
+        sortBusy = false
     }
 
     fun setSort(s: SortBy) {
-        sortResetPending = true
+        sortStarted()
         if (sortBy == s) {
             ascending = !ascending
         } else {
@@ -852,7 +862,7 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun setSortOrder(s: SortBy, asc: Boolean) {
-        sortResetPending = true
+        sortStarted()
         sortBy = s
         ascending = asc
         prefs?.sortBy = s
@@ -907,7 +917,7 @@ class FileManagerViewModel : ViewModel() {
     }
 
     private fun storeLocationSort(key: String, spec: SortSpec) {
-        sortResetPending = true
+        sortStarted()
         val m = LinkedHashMap(SharedState.locationSorts)
         m.remove(key)
         m[key] = spec
@@ -920,7 +930,7 @@ class FileManagerViewModel : ViewModel() {
 
     fun clearLocationSort() {
         val key = sortKey() ?: return
-        sortResetPending = true
+        sortStarted()
         val m = LinkedHashMap(SharedState.locationSorts)
         m.remove(key)
         SharedState.locationSorts = m
