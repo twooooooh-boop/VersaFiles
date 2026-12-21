@@ -2611,7 +2611,7 @@ private fun FileRow(
         item.path, item.modified, item.mediaCount
     ) {
         if (item.mediaCount >= 0) value = item.mediaCount
-        else if (item.isDir && value == null) value = Counts.count(item)
+        else if (item.isDir) value = Counts.peek(item) ?: Counts.count(item)
     }
     val sub = remember(item, count, folderSize, st.showSizes, st.showDates, st.binaryUnits, st.dateStyle) {
         val parts = ArrayList<String>(2)

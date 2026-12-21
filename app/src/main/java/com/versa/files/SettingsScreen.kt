@@ -695,6 +695,82 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                     .padding(horizontal = 16.dp, vertical = 4.dp)
             ) { Text("Clear thumbnail cache") }
                 },
+                SettingEntry("Background", "Keep running in background battery optimization unrestricted playback downloads Wi-Fi share dontkillmyapp") {
+            val bgContext = androidx.compose.ui.platform.LocalContext.current
+            fun ignoringNow(): Boolean = try {
+                (bgContext.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager)
+                    .isIgnoringBatteryOptimizations(bgContext.packageName)
+            } catch (e: Exception) {
+                false
+            }
+            var ignoring by remember { mutableStateOf(ignoringNow()) }
+            // The system dialog is a separate screen, so check again when we come back
+            androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                ignoring = ignoringNow()
+            }
+            GroupedRow(true, true, {
+                if (ignoring) {
+                    try {
+                        bgContext.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        )
+                    } catch (e: Exception) {
+                        vm.showMessage("Could not open the battery settings")
+                    }
+                } else {
+                    try {
+                        bgContext.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                android.net.Uri.parse("package:" + bgContext.packageName)
+                            )
+                        )
+                    } catch (e: Exception) {
+                        try {
+                            bgContext.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                            )
+                        } catch (e2: Exception) {
+                            vm.showMessage("Could not open the battery settings")
+                        }
+                    }
+                }
+            }, 72.dp) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Keep running in background",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        if (ignoring) "On" else "Off. Tap to allow.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Text(
+                "If your phone still stops the app, also set its battery to Unrestricted in system settings.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
+            )
+            TextButton(
+                onClick = {
+                    try {
+                        bgContext.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://dontkillmyapp.com")
+                            )
+                        )
+                    } catch (e: Exception) {
+                        vm.showMessage("Could not open the link")
+                    }
+                },
+                modifier = Modifier.padding(start = 8.dp)
+            ) { Text("dontkillmyapp.com") }
+                },
                 SettingEntry("Backup & restore", "Backup & restore export import save copy settings favorites automatic backup") {
             val backupCtx = androidx.compose.ui.platform.LocalContext.current
             val backupPrefs = remember { Prefs(backupCtx) }

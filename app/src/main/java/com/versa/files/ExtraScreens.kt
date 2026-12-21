@@ -308,6 +308,10 @@ Row(
 @Composable
 fun ShareScreen(vm: FileManagerViewModel) {
     BackHandler { vm.closePage() }
+    val shareContext = androidx.compose.ui.platform.LocalContext.current
+    val notifPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { }
     val clipboard = LocalClipboardManager.current
     val view = LocalView.current
     var port by remember { mutableStateOf("8080") }
@@ -412,7 +416,17 @@ fun ShareScreen(vm: FileManagerViewModel) {
                                 "Start sharing",
                                 destructive = false
                             ) {
-                                error = ShareManager.start(root, portNum, pass, ShareManager.allowUploads)
+                                if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                                    androidx.core.content.ContextCompat.checkSelfPermission(
+                                        shareContext, android.Manifest.permission.POST_NOTIFICATIONS
+                                    ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    // Sharing works without it, but then there is no notification to see or stop it
+                                    notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                error = ShareManager.start(
+                                    shareContext, root, portNum, pass, ShareManager.allowUploads
+                                )
                                 if (error == null) vm.showMessage("Sharing started")
                             }
                         }

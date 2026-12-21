@@ -345,9 +345,16 @@ fun FileThumb(
         if (showThumbs) Thumbs.peek(item, px) else null,
         item.path, item.modified, px, showThumbs
     ) {
-        if (showThumbs && value == null && Thumbs.supports(item.kind)) {
+        // Runs again whenever the file changes (edited, replaced) or the size changes. The old picture
+        // stays until the new one is ready, then it is swapped, so edits show up in the list.
+        val cached = if (showThumbs) Thumbs.peek(item, px) else null
+        if (cached != null) {
+            value = cached
+        } else if (showThumbs && Thumbs.supports(item.kind)) {
             delay(30)
             value = Thumbs.load(context, item, px)
+        } else {
+            value = null
         }
     }
     // The app chosen with "Open with > Always" for this extension becomes the file's logo

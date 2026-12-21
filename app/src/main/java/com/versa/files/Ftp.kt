@@ -1,5 +1,8 @@
 package com.versa.files
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
@@ -215,4 +218,12 @@ class FtpClient {
         reader = null
         writer = null
     }
+}
+
+/** The one FTP connection. It outlives the screen so a download can go on in the background. */
+object FtpSession {
+    val client = FtpClient()
+
+    /** True while a download is running. */
+    var busy by mutableStateOf(false)
 }

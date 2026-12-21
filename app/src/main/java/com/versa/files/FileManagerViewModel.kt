@@ -2122,6 +2122,43 @@ class FileManagerViewModel : ViewModel() {
         refresh()
     }
 
+    /**
+     * An FTP download runs as a normal task: it shows progress, can be hidden to the notification and
+     * cancelled, and goes on when the screen is left or turned off.
+     */
+    fun ftpDownload(remote: String, name: String, size: Long) {
+        if (FtpSession.busy) return
+        FtpSession.busy = true
+        val client = FtpSession.client
+        val p = TaskProgress()
+        p.total = size
+        p.current = name
+        runTask("Downloading $name", progress = p) {
+            try {
+                val outDir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "VersaFiles FTP"
+                )
+                outDir.mkdirs()
+                val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                val target = FileOps.uniqueFile(outDir, safe)
+                try {
+                    client.download(remote, target) { got ->
+                        p.done = got
+                        p.check()
+                    }
+                } catch (e: CancellationException) {
+                    client.close()
+                    throw e
+                }
+                "Saved ${target.name} to Downloads/VersaFiles FTP"
+            } finally {
+                FtpSession.busy = false
+                if (page != Page.FTP) client.close()
+            }
+        }
+    }
+
     fun openFtp() {
         if (!navReady()) return
         page = Page.FTP

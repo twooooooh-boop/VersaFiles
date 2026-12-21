@@ -42,7 +42,7 @@ fun FtpScreen(vm: FileManagerViewModel) {
     val context = LocalContext.current
     val binary = LocalSettings.current.binaryUnits
     val scope = rememberCoroutineScope()
-    val client = remember { FtpClient() }
+    val client = FtpSession.client
     val prefs = remember { context.getSharedPreferences("ftp", Context.MODE_PRIVATE) }
     var host by remember { mutableStateOf(prefs.getString("host", "") ?: "") }
     var port by remember { mutableStateOf(prefs.getString("port", "21") ?: "21") }
@@ -52,12 +52,11 @@ fun FtpScreen(vm: FileManagerViewModel) {
     var entries by remember { mutableStateOf<List<FtpEntry>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var downloading by remember { mutableStateOf<String?>(null) }
-    var downBytes by remember { mutableLongStateOf(0L) }
     var ask by remember { mutableStateOf<FtpEntry?>(null) }
 
     DisposableEffect(Unit) {
-        onDispose { Thread { client.close() }.start() }
+        // A running download keeps the connection; it is closed when the download ends
+        onDispose { if (!FtpSession.busy) Thread { client.close() }.start() }
     }
 
     fun load(p: String) {
@@ -76,6 +75,10 @@ fun FtpScreen(vm: FileManagerViewModel) {
     }
 
     fun connect() {
+        if (FtpSession.busy) {
+            error = "A download is still running. Wait for it or cancel it first."
+            return
+        }
         if (host.isBlank()) {
             error = "Type the server address first"
             return
@@ -108,42 +111,15 @@ fun FtpScreen(vm: FileManagerViewModel) {
 
     fun goUp() {
         val p = path
-        if (p == null) vm.closePage()
+        // Leaving while a download runs is fine: it goes on in the background
+        if (p == null || FtpSession.busy) vm.closePage()
         else if (p == "/" || p.isEmpty()) disconnect()
         else load(ftpParent(p))
     }
 
     fun download(e: FtpEntry) {
         val p = path ?: return
-        val remote = ftpChild(p, e.name)
-        val outDir = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            "VersaFiles FTP"
-        )
-        scope.launch {
-            downloading = e.name
-            downBytes = 0L
-            try {
-                val target = withContext(Dispatchers.IO) {
-                    outDir.mkdirs()
-                    val safe = e.name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                    val t = FileOps.uniqueFile(outDir, safe)
-                    client.download(remote, t) { downBytes = it }
-                    t
-                }
-                vm.showMessage("Saved ${target.name} to Downloads/VersaFiles FTP", "Open") {
-                    vm.openFileFlow(toItem(target))
-                }
-            } catch (ex: Exception) {
-                val msg = ex.message ?: ex.javaClass.simpleName
-                vm.showMessage(if (msg == "Cancelled") "Download cancelled" else "Download failed: $msg")
-                if (!client.connected) {
-                    path = null
-                    entries = emptyList()
-                }
-            }
-            downloading = null
-        }
+        vm.ftpDownload(ftpChild(p, e.name), e.name, e.size)
     }
 
     BackHandler { goUp() }
@@ -160,10 +136,10 @@ fun FtpScreen(vm: FileManagerViewModel) {
                 actions = {
                     val p = path
                     if (p != null) {
-                        IconButton(onClick = { load(p) }) {
+                        IconButton(onClick = { load(p) }, enabled = !FtpSession.busy) {
                             Icon(Icons.Default.Refresh, contentDescription = "Reload")
                         }
-                        IconButton(onClick = { disconnect() }) {
+                        IconButton(onClick = { disconnect() }, enabled = !FtpSession.busy) {
                             Icon(Icons.Default.Close, contentDescription = "Disconnect")
                         }
                     }
@@ -183,18 +159,13 @@ fun FtpScreen(vm: FileManagerViewModel) {
                 .fillMaxSize()
         ) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            val dl = downloading
-            if (dl != null) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text(
-                        "Downloading $dl  ·  ${formatSize(downBytes, binary)}",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    TextButton(onClick = { client.cancel() }) { Text("Cancel") }
-                }
+            if (FtpSession.busy) {
+                Text(
+                    "A download is running. You can leave this screen, it goes on in the background.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
             }
             val err = error
             if (err != null) {
@@ -258,7 +229,7 @@ fun FtpScreen(vm: FileManagerViewModel) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable(enabled = downloading == null && !busy) {
+                                .clickable(enabled = !FtpSession.busy && !busy) {
                                     val p = path ?: return@clickable
                                     if (e.isDir) load(ftpChild(p, e.name)) else ask = e
                                 }

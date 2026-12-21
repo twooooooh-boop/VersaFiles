@@ -1,5 +1,7 @@
 package com.versa.files
 
+import android.content.Context
+import android.content.Intent
 import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -293,6 +295,7 @@ object ShareManager {
     var allowUploads by mutableStateOf(false)
 
     private var server: FileServer? = null
+    private var appCtx: Context? = null
 
     fun localIp(): String? {
         try {
@@ -311,9 +314,10 @@ object ShareManager {
     }
 
     /** Returns an error message, or null when the server started. */
-    fun start(root: File, port: Int, pass: String, uploads: Boolean): String? {
+    fun start(ctx: Context, root: File, port: Int, pass: String, uploads: Boolean): String? {
         stop()
-        return try {
+        appCtx = ctx.applicationContext
+        try {
             allowUploads = uploads
             val s = FileServer(root, pass, { allowUploads }, port)
             s.start()
@@ -322,15 +326,33 @@ object ShareManager {
             password = pass
             url = "http://${localIp() ?: "your-phone-ip"}:$port"
             running = true
-            null
         } catch (e: Exception) {
-            "Could not start: ${e.message}"
+            return "Could not start: ${e.message}"
         }
+        // The foreground service keeps the server alive with the screen off. If Android refuses it, stop cleanly.
+        try {
+            androidx.core.content.ContextCompat.startForegroundService(
+                appCtx!!,
+                Intent(appCtx, ShareService::class.java)
+            )
+        } catch (e: Throwable) {
+            stop()
+            return "Could not keep sharing running in the background. Open the app and try again."
+        }
+        return null
     }
 
     fun stop() {
         server?.stop()
         server = null
         running = false
+        val c = appCtx
+        if (c != null) {
+            try {
+                c.stopService(Intent(c, ShareService::class.java))
+            } catch (e: Throwable) {
+                // ignore
+            }
+        }
     }
 }

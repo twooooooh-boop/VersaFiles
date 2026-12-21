@@ -62,6 +62,8 @@ object TaskNotifier {
             .setOnlyAlertOnce(true)
             .setOngoing(ongoing)
             .setAutoCancel(!ongoing)
+            .setCategory(if (ongoing) NotificationCompat.CATEGORY_PROGRESS else NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         if (open != null) b.setContentIntent(open)
         if (ongoing) {
             if (progress != null) b.setProgress(100, (progress * 100).toInt().coerceIn(0, 100), false)
@@ -160,5 +162,11 @@ class TaskService : Service() {
             stopSelf()
         }
         return START_NOT_STICKY
+    }
+
+    /** Android 15 limits how long a data-sync service may run in a day. Stop the task cleanly when it is reached. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        TaskNotifier.cancelHook?.invoke()
+        stopSelf()
     }
 }
