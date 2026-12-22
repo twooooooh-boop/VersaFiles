@@ -434,6 +434,12 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                 vm.setSortOrder(vm.sortBy, v)
             }
                 },
+                SettingEntry("File list", "Broken extensions Fix names like file.zip (1) Ask Automatic Ignore") {
+            LabelText("Broken extensions, like file.zip (1)")
+            ChipRow(listOf("Ask", "Fix automatically", "Ignore"), s.extFix) { i ->
+                vm.updateSettings(refreshList = true) { it.copy(extFix = i) }
+            }
+                },
                 SettingEntry("File list", "Folders first") {
             SwitchRow("Folders first", null, s.foldersFirst) { v ->
                 vm.updateSettings(refreshList = true) { it.copy(foldersFirst = v) }

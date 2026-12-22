@@ -59,7 +59,8 @@ data class Settings(
     val askOpenWith: Boolean = true,
     val editorMaxKb: Int = 200,
     val thumbMask: Int = 31,
-    val confirmDangerous: Boolean = true
+    val confirmDangerous: Boolean = true,
+    val extFix: Int = 0 // broken extensions: 0 ask, 1 fix automatically, 2 ignore
 )
 
 /** A ready-made look: mode, color, black background and corner style in one tap. */

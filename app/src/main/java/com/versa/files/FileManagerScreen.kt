@@ -687,6 +687,16 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                         }
                                     )
                                 }
+                                if (selectedFiles.any { FileOps.fixedName(it) != null }) {
+                                    DropdownMenuItem(
+                                        text = { Text("Fix broken extension") },
+                                        leadingIcon = { Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null) },
+                                        onClick = {
+                                            moreOpen = false
+                                            vm.fixExtensions(selectedFiles)
+                                        }
+                                    )
+                                }
                                 if (selectedFiles.size > 1) {
                                     DropdownMenuItem(
                                         text = { Text("Batch rename…") },
@@ -1361,6 +1371,28 @@ FileRow(
         }
     }
 
+    if (vm.brokenNames.isNotEmpty() && dialog == null && vm.page == Page.FILES) {
+        AlertDialog(
+            onDismissRequest = { vm.answerBrokenNames(fix = false, always = false) },
+            title = { Text("Fix ${vm.brokenNames.size} broken name(s)?") },
+            text = {
+                val f = vm.brokenNames.first()
+                Column {
+                    Text("${f.name}  →  ${FileOps.fixedName(f) ?: f.name}")
+                    TextButton(onClick = { vm.answerBrokenNames(fix = true, always = true) }) {
+                        Text("Always fix without asking")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.answerBrokenNames(fix = true, always = false) }) { Text("Fix") }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.answerBrokenNames(fix = false, always = false) }) { Text("Not now") }
+            }
+        )
+    }
+
     when (val d = dialog) {
         null -> {}
         is UiDialog.Delete -> AlertDialog(
@@ -1393,22 +1425,20 @@ FileRow(
             },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } }
         )
-        is UiDialog.BatchRename -> TextInputDialog(
-            title = "Batch rename ${d.files.size} items",
-            initial = "File",
-            confirm = "Rename",
-            onConfirm = {
-                vm.batchRename(d.files, it)
+        is UiDialog.BatchRename -> RenameDialog(
+            files = d.files,
+            batch = true,
+            onConfirm = { name, ext, start ->
+                vm.batchRename(d.files, name, ext, start)
                 dialog = null
             },
             onDismiss = { dialog = null }
         )
-        is UiDialog.Rename -> TextInputDialog(
-            title = "Rename",
-            initial = d.file.name,
-            confirm = "Rename",
-            onConfirm = {
-                vm.rename(d.file, it)
+        is UiDialog.Rename -> RenameDialog(
+            files = listOf(d.file),
+            batch = false,
+            onConfirm = { name, ext, _ ->
+                vm.rename(d.file, FileOps.joinName(name, ext))
                 dialog = null
             },
             onDismiss = { dialog = null }
@@ -1575,6 +1605,96 @@ private fun TextInputDialog(
         },
         confirmButton = {
             TextButton(onClick = { if (text.isNotBlank()) onConfirm(text.trim()) }) { Text(confirm) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun RenameDialog(
+    files: List<File>,
+    batch: Boolean,
+    onConfirm: (String, String, Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val parts = remember { files.map { FileOps.splitName(it) } }
+    val hasFiles = remember { files.any { !it.isDirectory } }
+    val oldExt = remember { parts.map { it.second }.distinct().singleOrNull() ?: "" }
+    var name by remember { mutableStateOf(if (batch) "File" else parts.first().first) }
+    var ext by remember { mutableStateOf(oldExt) }
+    var startText by remember { mutableStateOf("1") }
+    val start = startText.toIntOrNull() ?: 1
+    val valid = name.isNotBlank() && name.trim() != "." && name.trim() != ".."
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (batch) "Batch rename ${files.size} items" else "Rename") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        label = { Text("Name") },
+                        modifier = Modifier.weight(1f).focusRequester(focus)
+                    )
+                    if (hasFiles) {
+                        OutlinedTextField(
+                            value = ext,
+                            onValueChange = { ext = it },
+                            singleLine = true,
+                            label = { Text("Ext") },
+                            placeholder = { if (batch) Text("keep") },
+                            modifier = Modifier.width(96.dp)
+                        )
+                    }
+                }
+                if (batch) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = startText,
+                        onValueChange = { v -> startText = v.filter { it.isDigit() }.take(6) },
+                        singleLine = true,
+                        label = { Text("Start number") },
+                        modifier = Modifier.width(140.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                val preview = if (batch) {
+                    val sorted = files.sortedWith(
+                        Comparator<File> { x, y -> naturalCompare(x.name.lowercase(), y.name.lowercase()) }
+                    )
+                    val lines = sorted.take(3).mapIndexed { i, f ->
+                        val e = if (f.isDirectory) "" else ext.ifBlank { FileOps.splitName(f).second }
+                        "${f.name}  →  ${FileOps.joinName("${name.trim()} (${start + i})", e)}"
+                    }
+                    lines.joinToString("\n") + if (files.size > 3) "\n… ${files.size - 3} more" else ""
+                } else {
+                    "New name: ${FileOps.joinName(name, if (hasFiles) ext else "")}"
+                }
+                Text(
+                    preview,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val changed = hasFiles && ext.trim().trimStart('.') != oldExt && !(batch && ext.isBlank())
+                if (changed) {
+                    Text(
+                        "Changing the extension may stop a file from opening.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = valid,
+                onClick = { onConfirm(name.trim(), ext.trim().trimStart('.'), start) }
+            ) { Text("Rename") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

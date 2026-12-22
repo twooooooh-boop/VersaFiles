@@ -12,8 +12,8 @@ android {
         applicationId = "com.versa.files"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.8"
+        versionCode = 12
+        versionName = "1.11"
     }
 
     signingConfigs {

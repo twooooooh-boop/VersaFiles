@@ -255,10 +255,53 @@ object FileOps {
         return copied
     }
 
+    private val strayNumber = Regex("""^(.+)\.([A-Za-z0-9]{1,8}) ?\((\d+)\)$""")
+
+    /** "a.zip (2)" -> "a (2).zip". Null when the name is fine. */
+    fun fixedName(file: File): String? {
+        if (file.isDirectory) return null
+        val m = strayNumber.matchEntire(file.name) ?: return null
+        val (base, ext, num) = m.destructured
+        // Only real file types, so a name like "notes.draft (1)" is left alone.
+        val e = ext.lowercase()
+        if (ext.none { it.isLetter() } ||
+            (e !in setOf("love", "vfenc", "kt", "kts", "lua", "json", "7z", "rar", "gz", "xz") &&
+                !MimeTypeMap.getSingleton().hasExtension(e))
+        ) return null
+        return "$base ($num).$ext"
+    }
+
+    /** Splits into name and extension (no dot). Folders and dot-files have no extension. */
+    fun splitName(file: File): Pair<String, String> {
+        if (file.isDirectory) return file.name to ""
+        val n = fixedName(file) ?: file.name
+        val lower = n.lowercase()
+        val tar = listOf(".tar.gz", ".tar.bz2", ".tar.xz")
+            .firstOrNull { lower.endsWith(it) && n.length > it.length }
+        val dot = if (tar != null) n.length - tar.length else n.lastIndexOf('.')
+        return if (dot > 0) n.substring(0, dot) to n.substring(dot + 1) else n to ""
+    }
+
+    fun joinName(name: String, ext: String): String {
+        val e = ext.trim().trimStart('.')
+        return if (e.isEmpty()) name.trim() else "${name.trim()}.$e"
+    }
+
     fun rename(file: File, newName: String) {
         val name = cleanName(newName)
-        if (name.isEmpty()) throw IllegalArgumentException("Invalid name")
+        if (name.isEmpty() || name == "." || name == "..") throw IllegalArgumentException("Invalid name")
+        if (name == file.name) return
         val target = File(file.parentFile, name)
+        // Phone storage ignores case, so "a.PNG" -> "a.png" has to go through a temp name.
+        if (name.equals(file.name, ignoreCase = true)) {
+            val tmp = File(file.parentFile, ".versa_tmp_${System.nanoTime()}")
+            if (!file.renameTo(tmp)) throw IllegalStateException("Rename failed")
+            if (!tmp.renameTo(target)) {
+                tmp.renameTo(file)
+                throw IllegalStateException("Rename failed")
+            }
+            return
+        }
         if (target.exists()) throw IllegalArgumentException("Name already exists")
         if (!file.renameTo(target)) throw IllegalStateException("Rename failed")
     }

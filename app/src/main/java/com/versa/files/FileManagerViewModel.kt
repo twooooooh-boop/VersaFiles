@@ -703,6 +703,32 @@ class FileManagerViewModel : ViewModel() {
         }
     }
 
+    /** Broken names found in the open folder, waiting for the user's answer. */
+    var brokenNames by mutableStateOf<List<File>>(emptyList())
+    private val extFixSeen = HashSet<String>()
+
+    private fun checkBrokenNames(items: List<FileItem>) {
+        brokenNames = emptyList()
+        if (settings.extFix == 2) return
+        val found = items.map { it.file }.filter { FileOps.fixedName(it) != null }
+        if (found.isEmpty()) return
+        if (settings.extFix == 1) {
+            // Each path is tried once, so a failed rename can't loop.
+            val fresh = found.filter { extFixSeen.add(it.absolutePath) }
+            if (fresh.isNotEmpty()) fixExtensions(fresh)
+        } else if (found.any { it.absolutePath !in extFixSeen }) {
+            brokenNames = found
+        }
+    }
+
+    fun answerBrokenNames(fix: Boolean, always: Boolean) {
+        val files = brokenNames
+        brokenNames = emptyList()
+        files.forEach { extFixSeen.add(it.absolutePath) }
+        if (always) updateSettings { it.copy(extFix = 1) }
+        if (fix) fixExtensions(files)
+    }
+
     fun refresh() {
         val dir = currentDir
         val cat = category
@@ -748,6 +774,7 @@ class FileManagerViewModel : ViewModel() {
                 }
             }
             allItems = result
+            if (cat == null && dir != null && !searchOn) checkBrokenNames(result) else brokenNames = emptyList()
             if (!searchOn && (viewKinds.isNotEmpty() || viewExts.isNotEmpty())) {
                 val kindsNow = result.map { it.kind }.toSet()
                 val extsNow = result.filter { !it.isDir }.map { extOf(it) }.toSet()
@@ -1737,7 +1764,20 @@ class FileManagerViewModel : ViewModel() {
         }
     }
 
-    fun batchRename(files: List<File>, base: String) {
+    fun fixExtensions(files: List<File>) {
+        selected = emptySet()
+        runTask("Renaming…") {
+            var done = 0
+            files.forEach { f ->
+                val name = FileOps.fixedName(f) ?: return@forEach
+                val parent = f.parentFile ?: return@forEach
+                if (f.renameTo(FileOps.uniqueFile(parent, name))) done++
+            }
+            "Renamed $done items"
+        }
+    }
+
+    fun batchRename(files: List<File>, base: String, newExt: String, start: Int) {
         selected = emptySet()
         runTask("Renaming…") {
             val b = FileOps.cleanName(base)
@@ -1745,19 +1785,25 @@ class FileManagerViewModel : ViewModel() {
             val sorted = files.sortedWith(
                 Comparator<File> { x, y -> naturalCompare(x.name.lowercase(), y.name.lowercase()) }
             )
-            val width = sorted.size.toString().length
-            val temps = ArrayList<Triple<File, File, Int>>()
+            // Read extensions before the temp rename, while folders are still recognisable.
+            val exts = sorted.map { f ->
+                if (f.isDirectory) "" else newExt.ifBlank { FileOps.splitName(f).second }
+            }
+            val temps = ArrayList<Pair<File, File>>()
             sorted.forEachIndexed { i, f ->
                 val tmp = File(f.parentFile, ".versa_tmp_${System.nanoTime()}_$i")
                 if (!f.renameTo(tmp)) throw IllegalStateException("Rename failed: ${f.name}")
-                temps.add(Triple(f, tmp, i))
+                temps.add(f to tmp)
             }
-            temps.forEach { (orig, tmp, i) ->
-                val dot = orig.name.lastIndexOf('.')
-                val ext = if (orig.isFile && dot > 0) orig.name.substring(dot) else ""
-                val num = (i + 1).toString().padStart(width, '0')
+            var num = start
+            temps.forEachIndexed { i, (orig, tmp) ->
                 val parent = orig.parentFile ?: throw IllegalStateException("No parent folder")
-                val target = FileOps.uniqueFile(parent, "$b $num$ext")
+                var target = File(parent, FileOps.cleanName(FileOps.joinName("$b ($num)", exts[i])))
+                while (target.exists()) {
+                    num++
+                    target = File(parent, FileOps.cleanName(FileOps.joinName("$b ($num)", exts[i])))
+                }
+                num++
                 if (!tmp.renameTo(target)) {
                     tmp.renameTo(orig)
                     throw IllegalStateException("Rename failed: ${orig.name}")
