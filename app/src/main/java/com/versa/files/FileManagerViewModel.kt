@@ -729,7 +729,28 @@ class FileManagerViewModel : ViewModel() {
         if (fix) fixExtensions(files)
     }
 
-    fun refresh() {
+    private var watchPath = ""
+    private var watchStamp = 0L
+
+    /** Reloads the open folder if anything in it changed (a download, another app, and so on). */
+    suspend fun checkFolderChanged() {
+        val dir = currentDir ?: return
+        if (page != Page.FILES || category != null || searching || loading) return
+        val stamp = withContext(Dispatchers.IO) {
+            var sum = 0L
+            dir.listFiles()?.forEach {
+                sum += 31L * it.name.hashCode() + it.length() * 17L + it.lastModified()
+            }
+            sum
+        }
+        if (dir != currentDir) return
+        val changed = dir.path == watchPath && stamp != watchStamp
+        watchPath = dir.path
+        watchStamp = stamp
+        if (changed) refresh(quiet = true)
+    }
+
+    fun refresh(quiet: Boolean = false) {
         val dir = currentDir
         val cat = category
         val catDir = categoryDir
@@ -750,7 +771,7 @@ class FileManagerViewModel : ViewModel() {
         val cAsc = spec?.asc ?: false
         val ctx = appContext
         loadJob = launchSafe {
-            loading = true
+            if (!quiet) loading = true
             if (q.isNotBlank()) delay(250)
             val searchOn = q.isNotBlank() || kinds.isNotEmpty()
             val result: List<FileItem> = withContext(Dispatchers.IO) {

@@ -1,5 +1,6 @@
 package com.versa.files
 
+import androidx.lifecycle.repeatOnLifecycle
 import android.os.Environment
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -236,6 +237,16 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
     // Leaving a screen drops focus so the keyboard never hangs over the next one
     val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(active.page) { focusMgr.clearFocus() }
+    val watchOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(active, watchOwner) {
+        // Runs only while the app is on screen, and checks at once on coming back.
+        watchOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) {
+                active.checkFolderChanged()
+                kotlinx.coroutines.delay(2000)
+            }
+        }
+    }
     val activeNow = androidx.compose.runtime.rememberUpdatedState(active)
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         val a = activeNow.value
