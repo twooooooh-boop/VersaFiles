@@ -248,6 +248,7 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
             }
         }
     }
+    AutoReload(active)
     val activeNow = androidx.compose.runtime.rememberUpdatedState(active)
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         val a = activeNow.value
@@ -532,7 +533,8 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
-    val roots = remember { storageRoots(context) }
+    // Re-read on reload so an SD card or USB drive that was just plugged in shows up
+    val roots = remember(vm.reloadTick) { storageRoots(context) }
     var dialog by remember { mutableStateOf<UiDialog?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
@@ -545,7 +547,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
     val showPath = (cat != null && !cat.byFolder) || vm.searchActive
     val settings = vm.settings
 
-    LaunchedEffect(Unit) { vm.setRoots(roots.map { it.dir.absolutePath }) }
+    LaunchedEffect(roots) { vm.setRoots(roots.map { it.dir.absolutePath }) }
     BackHandler(
         enabled = vm.selected.isNotEmpty() || vm.searching || vm.currentDir != null || cat != null
     ) {
@@ -2371,11 +2373,11 @@ private fun HomeContent(
         }
         0
     }
-    val quickAll = remember(SharedState.quickCfg) { resolveQuick(SharedState.quickCfg) }
+    val quickAll = remember(SharedState.quickCfg, vm.reloadTick) { resolveQuick(SharedState.quickCfg) }
     val quick = quickAll.filter { it.on && it.q.dir.exists() }
     var editQuick by remember { mutableStateOf(false) }
     var refreshTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(quick.map { it.q.id }, refreshTick) {
+    LaunchedEffect(quick.map { it.q.id }, refreshTick, vm.reloadTick) {
         for (e in quick) quickStats[e.q.id] = folderStats(e.q.dir)
     }
     val primaryPath = remember { Environment.getExternalStorageDirectory().absolutePath }
@@ -2386,7 +2388,7 @@ private fun HomeContent(
             refreshing = false
         }
     }
-    val spaces = remember(roots, refreshTick) { roots.map { StorageInfo(it, it.dir.totalSpace, it.dir.freeSpace) } }
+    val spaces = remember(roots, refreshTick, vm.reloadTick) { roots.map { StorageInfo(it, it.dir.totalSpace, it.dir.freeSpace) } }
 
     val tools = listOf(
         ToolDef(Icons.Default.Delete, if (vm.trashCount > 0) "Trash (${vm.trashCount})" else "Trash") { vm.openTrash() },

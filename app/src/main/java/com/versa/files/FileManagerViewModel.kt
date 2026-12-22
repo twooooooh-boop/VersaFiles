@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -641,43 +642,59 @@ class FileManagerViewModel : ViewModel() {
         return categoryDir ?: Categories.baseDir(c)
     }
 
-    private fun loadCategoryStats() {
+    /** Set when files changed while the category sizes were still being added up. */
+    private var statsStale = false
+
+    private fun loadCategoryStats(auto: Boolean = false) {
         val ctx = appContext ?: return
+        if (auto && statsJob?.isActive == true) {
+            statsStale = true
+            return
+        }
         // The Apps tile on the home screen shows how many apps there are and how much space they take
-        loadApps()
+        if (!auto) loadApps()
         val hidden = showHidden
         statsJob?.cancel()
+        statsStale = false
         val gen = ++statsGen
-        categoryLoading = Category.entries.toSet()
+        // Once every size is known, later reloads swap the numbers in without spinners or counting up
+        val silent = synchronized(statsAcc) { statsAcc.size == Category.entries.size }
+        categoryLoading = if (silent) emptySet() else Category.entries.toSet()
         statsJob = launchSafe {
-            for (c in Category.entries) {
-                launch(Dispatchers.IO) {
-                    try {
-                        val r = Categories.stats(ctx, c, hidden, { !isActive }) { s, n ->
+            coroutineScope {
+                for (c in Category.entries) {
+                    launch(Dispatchers.IO) {
+                        try {
+                            val r = Categories.stats(ctx, c, hidden, { !isActive }) { s, n ->
+                                synchronized(statsAcc) {
+                                    if (!silent && gen == statsGen) {
+                                        statsAcc[c] = s to n
+                                        categoryStats = HashMap(statsAcc)
+                                    }
+                                }
+                            }
                             synchronized(statsAcc) {
                                 if (gen == statsGen) {
-                                    statsAcc[c] = s to n
+                                    statsAcc[c] = r
                                     categoryStats = HashMap(statsAcc)
                                 }
                             }
+                        } catch (e: Throwable) {
                         }
                         synchronized(statsAcc) {
-                            if (gen == statsGen) {
-                                statsAcc[c] = r
-                                categoryStats = HashMap(statsAcc)
-                            }
+                            if (gen == statsGen) categoryLoading = categoryLoading - c
                         }
-                    } catch (e: Throwable) {
-                    }
-                    synchronized(statsAcc) {
-                        if (gen == statsGen) categoryLoading = categoryLoading - c
                     }
                 }
+            }
+            if (statsStale) {
+                statsJob = null
+                loadCategoryStats(auto = true)
             }
         }
     }
 
-    fun loadRecent() {
+    fun loadRecent(auto: Boolean = false) {
         val ctx = appContext ?: return
         val hidden = showHidden
         val t = trash
@@ -692,7 +709,58 @@ class FileManagerViewModel : ViewModel() {
             }
             recent = result.first
             trashCount = result.second
-            loadCategoryStats()
+            loadCategoryStats(auto)
+        }
+    }
+
+    /** Goes up on every automatic reload so the home screen re-reads storage and quick access. */
+    var reloadTick by mutableStateOf(0)
+        private set
+
+    /**
+     * Quietly reloads whatever is on screen: no spinners, and scroll and selection stay.
+     * The open folder is left to checkFolderChanged.
+     */
+    fun autoReload(appsToo: Boolean) {
+        if (appContext == null) return
+        reloadTick++
+        if (appsToo) loadApps()
+        when (page) {
+            Page.TRASH -> loadTrash()
+            Page.SEARCH -> reloadSearch()
+            Page.FILES -> {
+                if (category != null || (currentDir != null && searching)) {
+                    if (!loading) refresh(quiet = true)
+                } else if (currentDir == null) {
+                    loadRecent(auto = true)
+                }
+            }
+            else -> {}
+        }
+    }
+
+    /** Runs the same search again and swaps the list in only when it is complete. */
+    private fun reloadSearch() {
+        val ctx = appContext ?: return
+        val q = gQuery
+        val kinds = gKinds
+        if (gRunning || (q.isBlank() && kinds.isEmpty())) return
+        val all = storageRoots(ctx).map { it.dir }
+        val roots: List<File> = when (gScope) {
+            3 -> listOfNotNull(gFolder)
+            1 -> all.take(1)
+            2 -> all.drop(1)
+            else -> all
+        }
+        val hidden = showHidden
+        gJob?.cancel()
+        gJob = launchSafe {
+            val found = withContext(Dispatchers.IO) {
+                var latest: List<FileItem>? = null
+                GlobalSearch.run(ctx, q, kinds, roots, hidden, { latest = it.toList() }, {}, { isActive })
+                latest
+            }
+            if (found != null) gResults = found
         }
     }
 
