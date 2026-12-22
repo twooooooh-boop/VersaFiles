@@ -172,14 +172,6 @@ class FileManagerViewModel : ViewModel() {
     val activeViewMode: ViewMode get() = category?.let { viewModeOf(it) } ?: viewMode
     var busy by mutableStateOf<String?>(null)
         private set
-    var taskProgress by mutableStateOf<Float?>(null)
-        private set
-    var taskDetail by mutableStateOf("")
-        private set
-    var taskCount by mutableStateOf("")
-        private set
-    var taskCancellable by mutableStateOf(false)
-        private set
     var loading by mutableStateOf(false)
         private set
     var query by mutableStateOf("")
@@ -235,8 +227,6 @@ class FileManagerViewModel : ViewModel() {
     var categoryStats by mutableStateOf<Map<Category, Pair<Long, Int>>>(emptyMap())
         private set
     var categoryLoading by mutableStateOf<Set<Category>>(emptySet())
-        private set
-    var taskHidden by mutableStateOf(false)
         private set
     var focusPath by mutableStateOf<String?>(null)
         private set
@@ -352,8 +342,8 @@ class FileManagerViewModel : ViewModel() {
     private var trash: TrashManager? = null
     private var staging: TrashManager? = null
     private var stagingDir: File? = null
-    private var currentProgress: TaskProgress? = null
-    private var undoAction: (() -> Unit)? = null
+    /** Each task runs on its own thread, so two tasks can never take each other's Undo. */
+    private val undoSlot = ThreadLocal<() -> Unit>()
     private var pending: PendingDelete? = null
     private var pendingJob: Job? = null
     private var archiveSession: ArchiveSession? = null
@@ -482,12 +472,15 @@ class FileManagerViewModel : ViewModel() {
         if (yes && r != null) r.action()
     }
 
-    fun requestCancelTask() {
+    /** Asks before stopping one task, or every running task when none is given. */
+    fun requestCancelTask(task: RunningTask? = null) {
+        val targets = if (task != null) listOf(task) else TaskCenter.tasks.toList()
+        if (targets.isEmpty()) return
         ask(
-            "Stop this operation?",
+            if (targets.size > 1) "Stop ${targets.size} operations?" else "Stop this operation?",
             "Files that were already processed stay as they are.",
             "Stop"
-        ) { cancelTask() }
+        ) { targets.forEach { it.progress?.cancelled = true } }
     }
 
     fun showMessage(text: String, actionLabel: String? = null, action: (() -> Unit)? = null) {
@@ -1507,78 +1500,52 @@ class FileManagerViewModel : ViewModel() {
         }
     }
 
-    fun cancelTask() {
-        currentProgress?.cancelled = true
-    }
-
     private fun runTask(
         label: String,
         progress: TaskProgress? = null,
         work: () -> String
     ) {
         launchSafe {
-            busy = label
-            taskHidden = false
-            currentProgress = progress
-            undoAction = null
-            taskProgress = null
-            taskDetail = ""
-            taskCount = ""
-            taskCancellable = progress != null
-            val poller = launch {
-                var tick = 0
-                while (isActive) {
-                    if (progress != null) {
-                        val total = progress.total
-                        val itemsTotal = progress.itemsTotal
-                        taskProgress = if (total > 0) {
-                            (progress.done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                        } else if (itemsTotal > 0) {
-                            (progress.itemsDone.toFloat() / itemsTotal.toFloat()).coerceIn(0f, 1f)
-                        } else {
-                            null
+            val task = TaskCenter.add(appContext, label, progress)
+            try {
+                val poller = launch {
+                    var tick = 0
+                    while (isActive) {
+                        task.refresh()
+                        // Only the oldest task writes the shared notification
+                        if (TaskCenter.hidden && tick % 5 == 0 && TaskCenter.tasks.firstOrNull() === task) {
+                            appContext?.let { TaskCenter.notify(it) }
                         }
-                        taskCount = if (itemsTotal > 0) {
-                            "${minOf(progress.itemsDone, itemsTotal)} of $itemsTotal ${progress.unit}"
-                        } else {
-                            ""
-                        }
-                        taskDetail = progress.current
+                        tick++
+                        delay(100)
                     }
-                    if (taskHidden && tick % 5 == 0) {
-                        appContext?.let {
-                            TaskNotifier.update(it, label, taskProgress, notificationDetail(), taskCancellable)
-                        }
-                    }
-                    tick++
-                    delay(100)
                 }
+                val (result, undo) = withContext(Dispatchers.IO) {
+                    undoSlot.remove()
+                    val r = runCatching { work() }
+                    val u = undoSlot.get()
+                    undoSlot.remove()
+                    r to u
+                }
+                poller.cancel()
+                val err = result.exceptionOrNull()
+                val text = when {
+                    err == null -> result.getOrDefault("")
+                    err is CancellationException -> "Cancelled"
+                    else -> "Error: ${err.message ?: err.javaClass.simpleName}"
+                }
+                TaskCenter.finish(appContext, task, text)
+                if (err == null && undo != null) {
+                    showMessage(text, "Undo") { undo() }
+                } else {
+                    showMessage(text)
+                }
+                refresh()
+                if (page == Page.TRASH) loadTrash()
+                if (page == Page.SEARCH) restartSearch(0L)
+            } finally {
+                TaskCenter.drop(appContext, task)
             }
-            val result = withContext(Dispatchers.IO) { runCatching { work() } }
-            poller?.cancel()
-            currentProgress = null
-            taskCancellable = false
-            busy = null
-            val err = result.exceptionOrNull()
-            val text = when {
-                err == null -> result.getOrDefault("")
-                err is CancellationException -> "Cancelled"
-                else -> "Error: ${err.message ?: err.javaClass.simpleName}"
-            }
-            if (taskHidden) {
-                taskHidden = false
-                appContext?.let { TaskNotifier.finish(it, text) }
-            }
-            val undo = undoAction
-            undoAction = null
-            if (err == null && undo != null) {
-                showMessage(text, "Undo") { undo() }
-            } else {
-                showMessage(text)
-            }
-            refresh()
-            if (page == Page.TRASH) loadTrash()
-            if (page == Page.SEARCH) restartSearch(0L)
         }
     }
 
@@ -1635,7 +1602,7 @@ class FileManagerViewModel : ViewModel() {
         }
     }
 
-    /** Runs on a background thread. Sets undoAction when the delete can be undone. */
+    /** Runs on a background thread. Sets undoSlot when the delete can be undone. */
     private fun deleteWork(files: List<File>, permanent: Boolean, p: TaskProgress? = null): String {
         val t = trash
         val sm = staging
@@ -1659,7 +1626,7 @@ class FileManagerViewModel : ViewModel() {
                     r
                 }
                 .toList().flatten()
-            undoAction = { restoreEntries(t, entries) }
+            undoSlot.set { restoreEntries(t, entries) }
             return "Moved ${if (p != null) p.itemsDone else files.size} item(s) to trash"
         }
         val primary = Environment.getExternalStorageDirectory().absolutePath
@@ -1688,7 +1655,7 @@ class FileManagerViewModel : ViewModel() {
                 commit = { entries.forEach { sm.purge(it) } }
             )
             registerPending(pending)
-            undoAction = { undoPending(pending) }
+            undoSlot.set { undoPending(pending) }
             return "Deleted $n item(s)"
         }
         return "Deleted $n item(s) permanently"
@@ -1712,7 +1679,7 @@ class FileManagerViewModel : ViewModel() {
                 commit = { moved.forEach { it.second.deleteRecursively() } }
             )
             registerPending(p)
-            undoAction = { undoPending(p) }
+            undoSlot.set { undoPending(p) }
         }
         return "Deleted ${entries.size} item(s) from trash"
     }
@@ -1859,7 +1826,7 @@ class FileManagerViewModel : ViewModel() {
         val dir = currentDir ?: files.firstOrNull()?.parentFile ?: return
         selected = emptySet()
         val p = TaskProgress()
-        runTask("Compressing…", progress = p) {
+        runTask("Compressing ${FileOps.cleanName(name)}.${format.ext}", progress = p) {
             val out = FileOps.uniqueFile(dir, "${FileOps.cleanName(name)}.${format.ext}")
             try {
                 Archiver.compress(files, out, format, p)
@@ -1880,7 +1847,7 @@ class FileManagerViewModel : ViewModel() {
         val dir = destDir ?: currentDir ?: file.parentFile ?: return
         selected = emptySet()
         val p = TaskProgress()
-        runTask("Extracting…", progress = p) {
+        runTask("Extracting ${file.name}", progress = p) {
             if (intoFolder) {
                 val dest = FileOps.uniqueFile(dir, file.nameWithoutExtension)
                 try {
@@ -1903,21 +1870,12 @@ class FileManagerViewModel : ViewModel() {
     /** Hides the progress card; a notification keeps showing the progress. */
     fun hideTask() {
         val ctx = appContext ?: return
-        val label = busy ?: return
-        taskHidden = true
-        TaskNotifier.cancelHook = { requestCancelTask() }
-        TaskNotifier.start(ctx, label)
-        TaskNotifier.update(ctx, label, taskProgress, notificationDetail(), taskCancellable)
+        TaskCenter.hide(ctx) { requestCancelTask() }
     }
-
-    private fun notificationDetail(): String =
-        listOf(taskCount, taskDetail).filter { it.isNotEmpty() }.joinToString(" · ")
 
     /** Brings the progress card back after it was hidden. */
     fun showTask() {
-        if (!taskHidden) return
-        taskHidden = false
-        appContext?.let { TaskNotifier.stop(it) }
+        TaskCenter.show(appContext)
     }
 
     // ---------- encryption ----------

@@ -22,6 +22,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -404,10 +405,11 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
         val notifPermission = androidx.activity.compose.rememberLauncherForActivityResult(
             androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
         ) { }
-        active.busy?.let {
-            if (active.taskHidden) {
+        if (TaskCenter.tasks.isNotEmpty()) {
+            if (TaskCenter.hidden) {
                 TaskPill(
-                    it, active.taskProgress, active.taskCount,
+                    TaskCenter.title(), TaskCenter.overall(),
+                    TaskCenter.tasks.singleOrNull()?.count.orEmpty(),
                     Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
@@ -415,7 +417,7 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 ) { active.showTask() }
             } else {
                 BusyOverlay(
-                    it, active.taskProgress, active.taskCount, active.taskDetail, active.taskCancellable,
+                    TaskCenter.tasks,
                     onHide = {
                         if (android.os.Build.VERSION.SDK_INT >= 33 &&
                             androidx.core.content.ContextCompat.checkSelfPermission(
@@ -425,12 +427,12 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                             notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                         }
                         active.hideTask()
-                    }
-                ) {
-                    active.requestCancelTask()
-                }
+                    },
+                    onCancel = { active.requestCancelTask(it) }
+                )
             }
         }
+        active.busy?.let { OpeningOverlay(it) }
         SwipeSnackbarHost(
             snackbar,
             Modifier
@@ -535,9 +537,8 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
     var menuOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     val selectedFiles = remember(vm.selected, vm.items, vm.recent, vm.gResults) { vm.selectedFiles() }
-    val selectedSize = remember(vm.selected, vm.items, vm.recent, vm.gResults) {
-        vm.selectedItems().sumOf { it.size }
-    }
+    val picked = remember(vm.selected, vm.items, vm.recent, vm.gResults) { vm.selectedItems() }
+    val selectedSize = selectionSize(picked)
     val cat = vm.category
     val inFolder = vm.currentDir != null
     val atHome = !inFolder && cat == null
@@ -584,9 +585,10 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                     title = {
                         Column {
                             FitText("${vm.selected.size} selected", MaterialTheme.typography.titleLarge)
-                            if (selectedSize > 0) {
+                            if (selectedSize != 0L) {
                                 FitText(
-                                    formatSize(selectedSize, settings.binaryUnits),
+                                    if (selectedSize < 0) "Calculating size…"
+                                    else formatSize(selectedSize, settings.binaryUnits),
                                     MaterialTheme.typography.labelSmall
                                 )
                             }
@@ -1890,15 +1892,7 @@ private fun TaskPill(
 }
 
 @Composable
-private fun BusyOverlay(
-    text: String,
-    progress: Float?,
-    count: String,
-    detail: String,
-    cancellable: Boolean,
-    onHide: () -> Unit,
-    onCancel: () -> Unit
-) {
+private fun DimmedCard(content: @Composable ColumnScope.() -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
@@ -1914,56 +1908,99 @@ private fun BusyOverlay(
                 Modifier
                     .padding(24.dp)
                     .fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(text, style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(16.dp))
-                if (progress != null) {
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            "${(progress * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                        if (count.isNotEmpty()) {
-                            Text(
-                                count,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                } else {
-                    CircularProgressIndicator()
-                    if (count.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            count,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                if (detail.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        detail,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = onHide) { Text("Hide") }
-                    if (cancellable) {
-                        TextButton(onClick = onCancel) { Text("Cancel") }
-                    }
+                horizontalAlignment = Alignment.CenterHorizontally,
+                content = content
+            )
+        }
+    }
+}
+
+/** Short spinner for opening a file from inside an archive. */
+@Composable
+private fun OpeningOverlay(text: String) {
+    DimmedCard {
+        Text(text, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(16.dp))
+        CircularProgressIndicator()
+    }
+}
+
+/** One card for all running tasks, each with its own bar, so they never overwrite each other. */
+@Composable
+private fun BusyOverlay(
+    tasks: List<RunningTask>,
+    onHide: () -> Unit,
+    onCancel: (RunningTask) -> Unit
+) {
+    val single = tasks.singleOrNull()
+    DimmedCard {
+        Column(
+            Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            tasks.forEach { task ->
+                key(task) {
+                    TaskBlock(task, if (single == null && task.progress != null) ({ onCancel(task) }) else null)
                 }
             }
         }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onHide) { Text("Hide") }
+            if (single?.progress != null) {
+                TextButton(onClick = { onCancel(single) }) { Text("Cancel") }
+            }
+        }
+    }
+}
+
+/** Every line is always laid out, so the card keeps its height while the values change. */
+@Composable
+private fun TaskBlock(task: RunningTask, onCancel: (() -> Unit)?) {
+    val progress = task.fraction
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                task.label,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium
+            )
+            if (onCancel != null) {
+                IconButton(onClick = onCancel) {
+                    Icon(Icons.Default.Close, contentDescription = "Cancel")
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        if (progress != null) {
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+        } else {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                if (progress != null) "${(progress * 100).toInt()}%" else " ",
+                style = MaterialTheme.typography.labelLarge
+            )
+            Text(
+                task.count,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            task.detail.ifEmpty { " " },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -2874,4 +2911,50 @@ private fun FileCell(
             )
         }
     }
+}
+
+/**
+ * Total size of the selection, folders counted with everything inside them.
+ * Returns -1 while a folder is still being measured.
+ */
+@Composable
+private fun selectionSize(items: List<FileItem>): Long {
+    // Folder sizes already measured for this selection
+    val measured = remember { java.util.concurrent.ConcurrentHashMap<String, Long>() }
+    val size by produceState(0L, items) {
+        if (items.isEmpty()) {
+            measured.clear()
+            value = 0L
+            return@produceState
+        }
+        fun known(i: FileItem): Long? = when {
+            !i.isDir -> i.size
+            i.dirSize >= 0 -> i.dirSize
+            else -> measured[i.path]
+        }
+        if (items.all { known(it) != null }) {
+            value = items.sumOf { known(it) ?: 0L }
+            return@produceState
+        }
+        value = -1L
+        value = withContext(Dispatchers.IO) {
+            var sum = 0L
+            for (i in items) {
+                val ready = known(i)
+                if (ready != null) {
+                    sum += ready
+                } else {
+                    var folder = 0L
+                    for (f in i.file.walkTopDown()) {
+                        ensureActive()
+                        if (f.isFile) folder += f.length()
+                    }
+                    measured[i.path] = folder
+                    sum += folder
+                }
+            }
+            sum
+        }
+    }
+    return size
 }

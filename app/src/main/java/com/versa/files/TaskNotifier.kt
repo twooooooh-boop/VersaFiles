@@ -134,6 +134,11 @@ object TaskNotifier {
         } catch (e: Throwable) {
             // ignore
         }
+        done(ctx, text)
+    }
+
+    /** Only the "done" message; the ongoing notification stays for the tasks still running. */
+    fun done(ctx: Context, text: String) {
         post(ctx, DONE_ID, build(ctx, "VersaFiles", text, null, false))
     }
 }
