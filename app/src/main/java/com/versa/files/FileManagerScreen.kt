@@ -78,6 +78,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -1635,7 +1637,12 @@ private fun RenameDialog(
     val parts = remember { files.map { FileOps.splitName(it) } }
     val hasFiles = remember { files.any { !it.isDirectory } }
     val oldExt = remember { parts.map { it.second }.distinct().singleOrNull() ?: "" }
-    var name by remember { mutableStateOf(if (batch) "File" else parts.first().first) }
+    // Opens with the whole name selected, so typing replaces it. The extension has its own field.
+    var field by remember {
+        val start = if (batch) "File" else parts.first().first
+        mutableStateOf(TextFieldValue(start, selection = TextRange(0, start.length)))
+    }
+    val name = field.text
     var ext by remember { mutableStateOf(oldExt) }
     var startText by remember { mutableStateOf("1") }
     val start = startText.toIntOrNull() ?: 1
@@ -1650,8 +1657,8 @@ private fun RenameDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
+                        value = field,
+                        onValueChange = { field = it },
                         singleLine = true,
                         label = { Text("Name") },
                         modifier = Modifier.weight(1f).focusRequester(focus)
