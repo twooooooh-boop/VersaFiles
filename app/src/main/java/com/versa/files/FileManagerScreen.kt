@@ -237,6 +237,13 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
         }
     }
     BackHandler(enabled = multi) { tabs.closeTab(tabs.active) }
+    // A request from another app waits while an editor is open, so unsaved work is never dropped
+    LaunchedEffect(tabs.reveal, active, active.editing, active.editingImage) {
+        val path = tabs.reveal ?: return@LaunchedEffect
+        if (active.editing != null || active.editingImage != null) return@LaunchedEffect
+        tabs.reveal = null
+        active.revealFromOutside(java.io.File(path))
+    }
     // Leaving a screen drops focus so the keyboard never hangs over the next one
     val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(active.page) { focusMgr.clearFocus() }

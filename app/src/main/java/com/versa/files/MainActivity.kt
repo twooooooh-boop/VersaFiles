@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val vm: FileManagerViewModel by viewModels()
@@ -55,11 +56,36 @@ class MainActivity : ComponentActivity() {
         val crashReport = CrashGuard.consumeReport(applicationContext)
         vm.attach(applicationContext)
         enableEdgeToEdge()
+        // Not on a restore or a reopen from Recents, where the old request would repeat
+        val fromRecents = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromRecents) takeReveal(intent)
         setContent {
             VersaTheme(vm.settings) {
                 Root(vm, tabs, crashReport)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        takeReveal(intent)
+    }
+
+    /** Keeps the file or folder another app asked for until the file screen can show it. */
+    private fun takeReveal(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW) return
+        val path = intent.getStringExtra("com.forai.extra.REVEAL_PATH") ?: folderPath(intent.data) ?: return
+        tabs.reveal = path
+    }
+
+    private fun folderPath(uri: Uri?): String? {
+        if (uri == null) return null
+        if (uri.scheme == "file") return uri.path
+        if (uri.authority != "com.android.externalstorage.documents") return null
+        val id = uri.lastPathSegment ?: return null
+        if (!id.startsWith("primary:")) return null
+        return File(Environment.getExternalStorageDirectory(), id.removePrefix("primary:")).path
     }
 
     /** The Escape key of a hardware keyboard goes back exactly like the Back button. */

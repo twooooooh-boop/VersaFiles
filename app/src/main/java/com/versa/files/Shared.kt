@@ -41,6 +41,9 @@ class TabsViewModel : ViewModel() {
     var active by mutableStateOf(0)
         private set
 
+    /** A file or folder another app asked to see, not yet shown. */
+    var reveal by mutableStateOf<String?>(null)
+
     private var nextId = 1
     private val starts = HashMap<Int, File?>()
 

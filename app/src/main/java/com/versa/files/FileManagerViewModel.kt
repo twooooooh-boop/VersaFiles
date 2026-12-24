@@ -909,6 +909,31 @@ class FileManagerViewModel : ViewModel() {
         }
     }
 
+    /** Another app asked for a file or folder: clear whatever covers the list, then go there. */
+    fun revealFromOutside(target: File) {
+        viewer = null
+        playing = null
+        audioOpen = false
+        pdfFile = null
+        hexFile = null
+        bigText = null
+        webFile = null
+        dbFile = null
+        docFile = null
+        axmlDoc = null
+        assocEditor = null
+        openRequest = null
+        returnToSettings = false
+        when {
+            target.isDirectory -> {
+                closePage()
+                open(target)
+            }
+            target.isFile -> showInFolder(target)
+            else -> showMessage("File not found: ${target.name}")
+        }
+    }
+
     fun showInFolder(file: File) {
         val parent = file.parentFile ?: return
         closePage()
