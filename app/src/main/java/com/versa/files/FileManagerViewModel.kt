@@ -1458,6 +1458,11 @@ class FileManagerViewModel : ViewModel() {
         viewer = null
     }
 
+    /** A picture another app sent here. */
+    fun showImage(file: File, edit: Boolean) {
+        if (edit) editImage(file) else viewer = ViewerState(listOf(file), 0)
+    }
+
     fun editImage(file: File) {
         editingImage = file
     }
