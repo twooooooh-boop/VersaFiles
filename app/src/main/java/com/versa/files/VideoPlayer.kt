@@ -15,6 +15,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -91,6 +93,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -99,6 +102,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -305,11 +310,26 @@ Row(
 }
 
 @Composable
-fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File) -> Unit) {
+fun VideoPlayerScreen(
+    state: ViewerState,
+    onClose: () -> Unit,
+    onFallback: (File) -> Unit,
+    external: Uri? = null // a video handed over by another app; state.files then only carries its name
+) {
     val context = LocalContext.current
     val view = LocalView.current
     val activity = remember { context.findActivity() }
-    val exo = remember { MediaEngine.player(context) }
+    // Another app's video gets its own player, so it can't disturb one already open in VersaFiles
+    val exo = remember {
+        if (external == null) MediaEngine.player(context)
+        else ExoPlayer.Builder(
+            context.applicationContext,
+            DefaultRenderersFactory(context.applicationContext).setEnableDecoderFallback(true)
+        ).setAudioAttributes(AudioAttributes.DEFAULT, true).setHandleAudioBecomingNoisy(true).build()
+    }
+    if (external != null) (activity as? VideoViewActivity)?.player = exo
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
     BackHandler(onBack = onClose)
 
     var controlsVisible by remember { mutableStateOf(true) }
@@ -348,6 +368,7 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
     }
 
     fun savePosition() {
+        if (external != null) return
         val f = state.files.getOrNull(currentIndex) ?: return
         PositionStore.put(context, f, exo.currentPosition, exo.duration)
     }
@@ -411,6 +432,8 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
                 currentIndex = exo.currentMediaItemIndex
                 duration = exo.duration.coerceAtLeast(0L)
                 errorMsg = null
+                zoom = 1f
+                pan = Offset.Zero
             }
 
             override fun onTracksChanged(t: Tracks) {
@@ -444,6 +467,7 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
             // The player is shared with music, so the quiet-volume gain must not outlive the video
             exo.volume = 1f
             exo.repeatMode = Player.REPEAT_MODE_OFF
+            if (external != null) exo.release()
             view.keepScreenOn = false
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             setImmersive(activity, view, false)
@@ -457,6 +481,12 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
     }
 
     LaunchedEffect(state) {
+        if (external != null) {
+            exo.setMediaItem(MediaItem.fromUri(external))
+            exo.prepare()
+            exo.playWhenReady = true
+            return@LaunchedEffect
+        }
         val items = withContext(Dispatchers.IO) { state.files.map { videoItem(it) } }
         val start = state.index.coerceIn(0, items.lastIndex)
         val resume = PositionStore.get(context, state.files[start])
@@ -594,6 +624,17 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
                 do {
                     val event = awaitPointerEvent()
                     if (event.changes.size > 1) mode = -1
+                    // Two fingers: pinch to zoom, move them to pan
+                    if (event.changes.count { it.pressed } >= 2) {
+                        zoom = (zoom * event.calculateZoom()).coerceIn(1f, 5f)
+                        val moved = pan + event.calculatePan()
+                        val maxX = w * (zoom - 1f) / 2f
+                        val maxY = h * (zoom - 1f) / 2f
+                        pan = Offset(moved.x.coerceIn(-maxX, maxX), moved.y.coerceIn(-maxY, maxY))
+                        showHint("${(zoom * 100).toInt()}%")
+                        event.changes.forEach { it.consume() }
+                        continue
+                    }
                     val ch = event.changes.firstOrNull() ?: break
                     val d = ch.positionChange()
                     tdx += d.x
@@ -663,7 +704,16 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
                     resizeMode = resize
                 }
             },
-            update = { it.resizeMode = resize },
+            update = {
+                it.resizeMode = resize
+                // Only the picture is scaled; subtitles stay where they are
+                it.videoSurfaceView?.let { surface ->
+                    surface.scaleX = zoom
+                    surface.scaleY = zoom
+                    surface.translationX = pan.x
+                    surface.translationY = pan.y
+                }
+            },
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize()
         )
@@ -806,9 +856,11 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
                             exo.play()
                         }) { Text("Skip") }
                     }
-                    TextButton(onClick = {
-                        state.files.getOrNull(currentIndex)?.let { onFallback(it) }
-                    }) { Text("Open with\u2026") }
+                    if (external == null) {
+                        TextButton(onClick = {
+                            state.files.getOrNull(currentIndex)?.let { onFallback(it) }
+                        }) { Text("Open with\u2026") }
+                    }
                     TextButton(onClick = onClose) { Text("Close") }
                 }
             }
@@ -972,6 +1024,8 @@ fun VideoPlayerScreen(state: ViewerState, onClose: () -> Unit, onFallback: (File
                                     AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FILL
                                     else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 }
+                                zoom = 1f
+                                pan = Offset.Zero
                                 showHint(
                                     when (resize) {
                                         AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> "Zoom to fill"

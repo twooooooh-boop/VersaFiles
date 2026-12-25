@@ -313,6 +313,10 @@ class FileManagerViewModel : ViewModel() {
     var recentSearches by mutableStateOf<List<String>>(emptyList())
         private set
 
+    /** Search text inside the open archive; null while the search bar is closed. */
+    var archiveQuery by mutableStateOf<String?>(null)
+        private set
+
     // shared between all tabs
     var settings: Settings
         get() = SharedState.settings
@@ -1458,11 +1462,6 @@ class FileManagerViewModel : ViewModel() {
         viewer = null
     }
 
-    /** A picture another app sent here. */
-    fun showImage(file: File, edit: Boolean) {
-        if (edit) editImage(file) else viewer = ViewerState(listOf(file), 0)
-    }
-
     fun editImage(file: File) {
         editingImage = file
     }
@@ -2030,6 +2029,7 @@ class FileManagerViewModel : ViewModel() {
         page = Page.ARCHIVE
         archiveFile = file
         archivePrefix = ""
+        archiveQuery = null
         archiveSelected = emptySet()
         archiveItems = emptyList()
         archiveLoading = true
@@ -2055,7 +2055,17 @@ class FileManagerViewModel : ViewModel() {
         }
     }
 
+    /** A new search or closing it drops the selection, so nothing hidden gets extracted. */
+    fun setArchiveSearch(query: String?) {
+        archiveQuery = query
+        archiveSelected = emptySet()
+    }
+
+    fun archiveSearchResults(query: String): List<ArchiveEntryItem> =
+        archiveSession?.search(query) ?: emptyList()
+
     fun archiveOpenDir(path: String) {
+        archiveQuery = null
         archivePrefix = path
         archiveSelected = emptySet()
         archiveItems = archiveSession?.list(path) ?: emptyList()
@@ -2084,6 +2094,7 @@ class FileManagerViewModel : ViewModel() {
         archiveItems = emptyList()
         archiveSelected = emptySet()
         archivePrefix = ""
+        archiveQuery = null
         refresh()
     }
 
@@ -2091,7 +2102,8 @@ class FileManagerViewModel : ViewModel() {
         val file = archiveFile ?: return
         val s = archiveSession ?: return
         val sel = if (selectedOnly) archiveSelected else null
-        val base = if (selectedOnly) archivePrefix else ""
+        // Search results come from any folder, so they keep their full paths
+        val base = if (selectedOnly && archiveQuery == null) archivePrefix else ""
         archiveSelected = emptySet()
         val p = TaskProgress()
         runTask("Extracting…", progress = p) {

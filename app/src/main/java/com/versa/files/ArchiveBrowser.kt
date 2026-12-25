@@ -168,6 +168,15 @@ class ArchiveSession(private val archive: File) {
         )
     }
 
+    /** Every file and folder in the archive whose name contains the query. */
+    fun search(query: String): List<ArchiveEntryItem> {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        return entries.filter { it.name.contains(q, ignoreCase = true) }
+            .distinctBy { it.path }
+            .sortedWith(compareByDescending<ArchiveEntryItem> { it.isDir }.thenBy { it.name.lowercase() })
+    }
+
     /**
      * Extracts the selected entries (or everything when selected is null) into dest.
      * basePrefix is removed from the start of each path so a selected file lands directly in dest.

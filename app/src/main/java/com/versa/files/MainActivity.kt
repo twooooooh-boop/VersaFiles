@@ -74,58 +74,9 @@ class MainActivity : ComponentActivity() {
 
     /** Keeps the file or folder another app asked for until the file screen can show it. */
     private fun takeReveal(intent: Intent) {
-        val image = intent.data
-        val edit = intent.action == Intent.ACTION_EDIT
-        if ((edit || intent.action == Intent.ACTION_VIEW) && image != null && intent.type?.startsWith("image/") == true) {
-            takeImage(image, intent.type.orEmpty(), edit)
-            return
-        }
         if (intent.action != Intent.ACTION_VIEW) return
         val path = intent.getStringExtra("com.forai.extra.REVEAL_PATH") ?: folderPath(intent.data) ?: return
-        tabs.revealMode = 0
         tabs.reveal = path
-    }
-
-    /** Finds the file behind another app's picture. A picture with no file is copied and only viewed. */
-    private fun takeImage(uri: Uri, type: String, edit: Boolean) {
-        val app = applicationContext
-        Thread {
-            var file = mediaPath(uri)?.let { File(it) }?.takeIf { it.exists() }
-            var mode = if (edit) 2 else 1
-            if (file == null) {
-                file = try {
-                    val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "png"
-                    val copy = File(app.cacheDir, "opened-image.$ext")
-                    app.contentResolver.openInputStream(uri)?.use { input ->
-                        copy.outputStream().use { input.copyTo(it) }
-                        copy
-                    }
-                } catch (e: Exception) {
-                    null
-                }
-                mode = 1
-            }
-            val found = file
-            runOnUiThread {
-                if (found == null) {
-                    android.widget.Toast.makeText(app, "Could not open that picture", android.widget.Toast.LENGTH_SHORT).show()
-                } else {
-                    tabs.revealMode = mode
-                    tabs.reveal = found.path
-                }
-            }
-        }.start()
-    }
-
-    private fun mediaPath(uri: Uri): String? {
-        if (uri.scheme == "file") return uri.path
-        return try {
-            contentResolver.query(uri, arrayOf("_data"), null, null, null)?.use { c ->
-                if (c.moveToFirst() && c.columnCount > 0) c.getString(0) else null
-            }
-        } catch (e: Exception) {
-            null
-        }
     }
 
     private fun folderPath(uri: Uri?): String? {

@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -33,26 +34,50 @@ import java.io.File
 fun ArchiveScreen(vm: FileManagerViewModel) {
     val st = LocalSettings.current
     val file = vm.archiveFile
+    val query = vm.archiveQuery
+    val shown = if (query.isNullOrBlank()) vm.archiveItems
+    else remember(query, vm.archiveLoading) { vm.archiveSearchResults(query) }
+    val listState = remember(query) { androidx.compose.foundation.lazy.LazyListState() }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    fun goBack() {
+        if (vm.archiveQuery != null) vm.setArchiveSearch(null)
+        else if (!vm.archiveUp()) vm.closeArchive()
+    }
     BackHandler {
         if (vm.archiveSelected.isNotEmpty()) vm.clearArchiveSelection()
-        else if (!vm.archiveUp()) vm.closeArchive()
+        else goBack()
     }
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(file?.name ?: "Archive", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            "/" + vm.archivePrefix,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    if (query != null) {
+                        TextField(
+                            value = query,
+                            onValueChange = { vm.setArchiveSearch(it) },
+                            placeholder = { Text("Search archive") },
+                            singleLine = true,
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent
+                            ),
+                            modifier = Modifier.fillMaxWidth().focusRequester(focus)
                         )
+                        LaunchedEffect(Unit) { focus.requestFocus() }
+                    } else {
+                        Column {
+                            Text(file?.name ?: "Archive", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "/" + vm.archivePrefix,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = { if (!vm.archiveUp()) vm.closeArchive() }) {
+                    IconButton(onClick = { goBack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
@@ -61,8 +86,15 @@ fun ArchiveScreen(vm: FileManagerViewModel) {
                         TextButton(onClick = { vm.extractArchive(true) }) {
                             Text("Extract ${vm.archiveSelected.size}")
                         }
-                    } else {
+                    } else if (query == null) {
+                        IconButton(onClick = { vm.setArchiveSearch("") }) {
+                            Icon(Icons.Default.Search, contentDescription = "Search archive")
+                        }
                         TextButton(onClick = { vm.extractArchive(false) }) { Text("Extract all") }
+                    } else if (query.isNotEmpty()) {
+                        IconButton(onClick = { vm.setArchiveSearch("") }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear")
+                        }
                     }
                 }
             )
@@ -75,15 +107,15 @@ fun ArchiveScreen(vm: FileManagerViewModel) {
         ) {
             if (vm.archiveLoading) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
-            } else if (vm.archiveItems.isEmpty()) {
+            } else if (shown.isEmpty()) {
                 Text(
-                    "This folder is empty",
+                    if (query.isNullOrBlank()) "This folder is empty" else "No matches",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.Center)
                 )
             } else {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(vm.archiveItems, key = { it.path }) { e ->
+                LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                    items(shown, key = { it.path }) { e ->
                         val isSel = e.path in vm.archiveSelected
                         val bg = if (isSel) MaterialTheme.colorScheme.secondaryContainer
                         else androidx.compose.ui.graphics.Color.Transparent
@@ -116,6 +148,15 @@ Row(
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodyLarge
                                 )
+                                if (!query.isNullOrBlank()) {
+                                    Text(
+                                        "/" + e.path.substringBeforeLast('/', ""),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 if (!e.isDir) {
                                     Text(
                                         formatSize(e.size, st.binaryUnits),

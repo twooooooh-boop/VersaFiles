@@ -12,6 +12,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -85,6 +88,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -172,20 +176,22 @@ private fun fitRatio(w: Float, h: Float, ratio: Float): CropRect {
     return CropRect(l, t, l + cw, t + ch)
 }
 
-/** 1..4 corners (TL, TR, BL, BR), 5..8 edges (L, R, T, B), 9 = move, 0 = nothing. */
-private fun hitCrop(c: CropRect, p: Offset, r: Float, lockRatio: Boolean): Int {
-    fun near(a: Float, b: Float) = abs(a - b) <= r
-    val inX = p.x >= c.l - r && p.x <= c.r + r
-    val inY = p.y >= c.t - r && p.y <= c.b + r
-    if (near(p.x, c.l) && near(p.y, c.t)) return 1
-    if (near(p.x, c.r) && near(p.y, c.t)) return 2
-    if (near(p.x, c.l) && near(p.y, c.b)) return 3
-    if (near(p.x, c.r) && near(p.y, c.b)) return 4
+/**
+ * 1..4 corners (TL, TR, BL, BR), 5..8 edges (L, R, T, B), 9 = move, 0 = nothing.
+ * The nearest corner wins. The reach shrinks on a small box so its middle can still be dragged.
+ */
+private fun hitCrop(c: CropRect, p: Offset, reach: Float, lockRatio: Boolean): Int {
+    val r = min(reach, max(min(c.w, c.h) / 3f, reach / 2f))
+    val corners = listOf(Offset(c.l, c.t), Offset(c.r, c.t), Offset(c.l, c.b), Offset(c.r, c.b))
+    val nearest = corners.indices.minByOrNull { (corners[it] - p).getDistance() } ?: 0
+    if ((corners[nearest] - p).getDistance() <= r * 1.4f) return nearest + 1
     if (!lockRatio) {
-        if (near(p.x, c.l) && inY) return 5
-        if (near(p.x, c.r) && inY) return 6
-        if (near(p.y, c.t) && inX) return 7
-        if (near(p.y, c.b) && inX) return 8
+        val inX = p.x > c.l && p.x < c.r
+        val inY = p.y > c.t && p.y < c.b
+        if (inY && abs(p.x - c.l) <= r) return 5
+        if (inY && abs(p.x - c.r) <= r) return 6
+        if (inX && abs(p.y - c.t) <= r) return 7
+        if (inX && abs(p.y - c.b) <= r) return 8
     }
     if (p.x > c.l && p.x < c.r && p.y > c.t && p.y < c.b) return 9
     return 0
@@ -200,7 +206,7 @@ private fun dragCrop(
     maxH: Float,
     ratio: Float
 ): CropRect {
-    val minS = 32f
+    val minS = min(32f, min(maxW, maxH))
     if (handle == 9) {
         val l = (c.l + dx).coerceIn(0f, max(0f, maxW - c.w))
         val t = (c.t + dy).coerceIn(0f, max(0f, maxH - c.h))
@@ -225,7 +231,10 @@ private fun dragCrop(
         val top = handle == 1 || handle == 2
         val ax = if (left) c.r else c.l
         val ay = if (top) c.b else c.t
-        var nw = abs((if (left) l else r) - ax).coerceAtLeast(minS)
+        // Follow whichever direction the finger moved more, so vertical drags work too
+        val growX = if (left) -dx else dx
+        val growY = (if (top) -dy else dy) * ratio
+        var nw = (c.w + if (abs(growX) > abs(growY)) growX else growY).coerceAtLeast(minS)
         var nh = nw / ratio
         val limW = if (left) ax else maxW - ax
         val limH = if (top) ay else maxH - ay
@@ -361,6 +370,7 @@ fun ImageEditorScreen(file: File, onClose: () -> Unit, onSaved: (File) -> Unit) 
     var saveDialog by remember { mutableStateOf(false) }
     var discardDialog by remember { mutableStateOf(false) }
 
+    var cropWarning by remember { mutableStateOf(false) }
     var crop by remember { mutableStateOf<CropRect?>(null) }
     var ratio by remember { mutableFloatStateOf(0f) }
 
@@ -455,6 +465,14 @@ fun ImageEditorScreen(file: File, onClose: () -> Unit, onSaved: (File) -> Unit) 
         tool = EditTool.NONE
         if (l == 0 && t == 0 && w == src.width && h == src.height) return
         push(Bitmap.createBitmap(src, l, t, w, h))
+    }
+
+    /** True when the crop box was changed but "Apply crop" wasn't pressed. */
+    fun cropPending(): Boolean {
+        val src = base ?: return false
+        val c = crop ?: return false
+        if (tool != EditTool.CROP) return false
+        return c.l.toInt() > 0 || c.t.toInt() > 0 || c.w.toInt() < src.width || c.h.toInt() < src.height
     }
 
     fun transform(m: Matrix) {
@@ -588,8 +606,12 @@ fun ImageEditorScreen(file: File, onClose: () -> Unit, onSaved: (File) -> Unit) 
                 }
                 Button(
                     onClick = {
-                        commitPending()
-                        saveDialog = true
+                        if (cropPending()) {
+                            cropWarning = true
+                        } else {
+                            commitPending()
+                            saveDialog = true
+                        }
                     },
                     enabled = (dirty || tool != EditTool.NONE) && !saving && base != null
                 ) { Text("Save") }
@@ -597,8 +619,15 @@ fun ImageEditorScreen(file: File, onClose: () -> Unit, onSaved: (File) -> Unit) 
             }
 
             val bmp = base
+            val density = LocalDensity.current
+            // Room around the picture while cropping, so corners stay clear of the screen edges
+            val inset = if (tool == EditTool.CROP) with(density) { 28.dp.toPx() } else 0f
+            val reach = with(density) { 32.dp.toPx() }
             val scale = if (bmp != null && box.width > 0 && box.height > 0) {
-                min(box.width / bmp.width.toFloat(), box.height / bmp.height.toFloat())
+                min(
+                    (box.width - inset * 2f).coerceAtLeast(1f) / bmp.width,
+                    (box.height - inset * 2f).coerceAtLeast(1f) / bmp.height
+                )
             } else {
                 1f
             }
@@ -671,23 +700,22 @@ fun ImageEditorScreen(file: File, onClose: () -> Unit, onSaved: (File) -> Unit) 
                                         }
                                     )
                                 } else if (tool == EditTool.CROP) {
-                                    var handle = 0
-                                    detectDragGestures(
-                                        onDragStart = { p ->
-                                            val c = crop
-                                            handle = if (c == null) 0 else hitCrop(c, toImg(p), 44f / scale, ratio > 0f)
-                                        },
-                                        onDrag = { change, drag ->
+                                    awaitEachGesture {
+                                        // Picked from where the finger lands, not from where the drag is noticed
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        val start = crop ?: return@awaitEachGesture
+                                        val handle = hitCrop(start, toImg(down.position), reach / scale, ratio > 0f)
+                                        if (handle == 0) return@awaitEachGesture
+                                        down.consume()
+                                        drag(down.id) { change ->
                                             change.consume()
-                                            val c = crop
-                                            if (c != null && handle != 0) {
-                                                crop = dragCrop(
-                                                    c, handle, drag.x / scale, drag.y / scale,
-                                                    bmp.width.toFloat(), bmp.height.toFloat(), ratio
-                                                )
-                                            }
+                                            val moved = (change.position - down.position) / scale
+                                            crop = dragCrop(
+                                                start, handle, moved.x, moved.y,
+                                                bmp.width.toFloat(), bmp.height.toFloat(), ratio
+                                            )
                                         }
-                                    )
+                                    }
                                 }
                             }
                             .pointerInput(tool, box, bmp) {
@@ -773,8 +801,28 @@ fun ImageEditorScreen(file: File, onClose: () -> Unit, onSaved: (File) -> Unit) 
                                 drawLine(gridColor, Offset(gx, t), Offset(gx, b), strokeWidth = 1f)
                                 drawLine(gridColor, Offset(l, gy), Offset(r, gy), strokeWidth = 1f)
                             }
-                            for (pt in listOf(Offset(l, t), Offset(r, t), Offset(l, b), Offset(r, b))) {
-                                drawCircle(Color.White, radius = 12f, center = pt)
+                            // Thick L-shaped corners, plus a bar on each side when the shape is free
+                            val thick = 5.dp.toPx()
+                            val half = thick / 2f
+                            val lx = min(24.dp.toPx(), (r - l) / 3f)
+                            val ly = min(24.dp.toPx(), (b - t) / 3f)
+                            fun mark(x1: Float, y1: Float, x2: Float, y2: Float) =
+                                drawLine(Color.White, Offset(x1, y1), Offset(x2, y2), strokeWidth = thick)
+                            mark(l - thick, t - half, l + lx, t - half)
+                            mark(l - half, t - thick, l - half, t + ly)
+                            mark(r - lx, t - half, r + thick, t - half)
+                            mark(r + half, t - thick, r + half, t + ly)
+                            mark(l - thick, b + half, l + lx, b + half)
+                            mark(l - half, b - ly, l - half, b + thick)
+                            mark(r - lx, b + half, r + thick, b + half)
+                            mark(r + half, b - ly, r + half, b + thick)
+                            if (ratio <= 0f) {
+                                val mx = (l + r) / 2f
+                                val my = (t + b) / 2f
+                                mark(mx - lx / 2f, t - half, mx + lx / 2f, t - half)
+                                mark(mx - lx / 2f, b + half, mx + lx / 2f, b + half)
+                                mark(l - half, my - ly / 2f, l - half, my + ly / 2f)
+                                mark(r + half, my - ly / 2f, r + half, my + ly / 2f)
                             }
                         }
                     }
@@ -983,6 +1031,31 @@ fun ImageEditorScreen(file: File, onClose: () -> Unit, onSaved: (File) -> Unit) 
                 ) { Text("OK") }
             },
             dismissButton = { TextButton(onClick = { textDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (cropWarning) {
+        AlertDialog(
+            onDismissRequest = { cropWarning = false },
+            title = { Text("Crop not applied") },
+            text = { Text("You moved the crop box but didn't apply it. Apply it before saving?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    cropWarning = false
+                    applyCrop()
+                    saveDialog = true
+                }) { Text("Apply crop") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        cropWarning = false
+                        tool = EditTool.NONE
+                        saveDialog = true
+                    }) { Text("Save uncropped") }
+                    TextButton(onClick = { cropWarning = false }) { Text("Cancel") }
+                }
+            }
         )
     }
 

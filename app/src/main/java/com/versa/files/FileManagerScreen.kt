@@ -242,9 +242,7 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
         val path = tabs.reveal ?: return@LaunchedEffect
         if (active.editing != null || active.editingImage != null) return@LaunchedEffect
         tabs.reveal = null
-        val target = java.io.File(path)
-        if (!target.startsWith(context.cacheDir)) active.revealFromOutside(target)
-        if (tabs.revealMode != 0) active.showImage(target, edit = tabs.revealMode == 2)
+        active.revealFromOutside(java.io.File(path))
     }
     // Leaving a screen drops focus so the keyboard never hangs over the next one
     val focusMgr = androidx.compose.ui.platform.LocalFocusManager.current

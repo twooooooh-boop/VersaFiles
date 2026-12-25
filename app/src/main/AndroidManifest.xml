@@ -51,12 +51,19 @@
                 <data android:mimeType="inode/directory" />
                 <data android:mimeType="vnd.android.document/directory" />
             </intent-filter>
-            <!-- Lets other apps open and edit pictures here. -->
+        </activity>
+
+        <!-- "Open with" for videos from other apps, shown on top of the app that asked -->
+        <activity
+            android:name=".VideoViewActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
-                <action android:name="android.intent.action.EDIT" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="image/*" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
 
