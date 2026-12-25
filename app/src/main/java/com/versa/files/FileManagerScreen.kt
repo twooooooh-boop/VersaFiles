@@ -99,7 +99,7 @@ private sealed interface UiDialog {
     data object GoTo : UiDialog
     data object Filter : UiDialog
     data class Compress(val files: List<File>) : UiDialog
-    data class Info(val file: File) : UiDialog
+    data class Info(val files: List<File>) : UiDialog
     data class ExtractTo(val file: File) : UiDialog
 }
 
@@ -848,12 +848,14 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                             }
                                         )
                                     }
+                                }
+                                if (selectedFiles.isNotEmpty()) {
                                     DropdownMenuItem(
                                         text = { Text("Properties") },
                                         leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
                                         onClick = {
                                             moreOpen = false
-                                            dialog = UiDialog.Info(single)
+                                            dialog = UiDialog.Info(selectedFiles)
                                         }
                                     )
                                 }
@@ -1540,7 +1542,7 @@ FileRow(
             },
             onDismiss = { dialog = null }
         )
-        is UiDialog.Info -> InfoDialog(d.file, settings, onCopied = { vm.showMessage("Copied") }) { dialog = null }
+        is UiDialog.Info -> InfoDialog(d.files, settings, onCopied = { vm.showMessage("Copied") }) { dialog = null }
         is UiDialog.ExtractTo -> FolderPickerDialog(
             start = vm.currentDir ?: d.file.parentFile ?: roots.first().dir,
             roots = roots,
@@ -1797,13 +1799,19 @@ private fun CompressDialog(
 }
 
 @Composable
-private fun InfoDialog(file: File, settings: Settings, onCopied: () -> Unit, onDismiss: () -> Unit) {
+private fun InfoDialog(files: List<File>, settings: Settings, onCopied: () -> Unit, onDismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
-    val size by produceState("Calculating…", file) {
-        value = withContext(Dispatchers.IO) {
-            formatSize(FileOps.totalSize(file), settings.binaryUnits)
-        }
+    val single = files.singleOrNull()
+    val file = single ?: files.first()
+    val container = single == null || single.isDirectory
+    var more by remember(files) { mutableStateOf(false) }
+    val stats by produceState<FolderStats?>(null, files) {
+        withContext(Dispatchers.IO) { scanStats(files) { value = it } }
     }
+    fun sizeText(bytes: Long) = formatSize(bytes, settings.binaryUnits)
+    fun plural(n: Int, word: String) = "$n $word" + if (n == 1) "" else "s"
+    // A trailing … means the count is still running
+    val dots = if (stats?.done == true) "" else "…"
     var md5 by remember(file) { mutableStateOf<String?>(null) }
     var sha by remember(file) { mutableStateOf<String?>(null) }
     var hashing by remember(file) { mutableStateOf(false) }
@@ -1823,14 +1831,62 @@ private fun InfoDialog(file: File, settings: Settings, onCopied: () -> Unit, onD
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        title = {
+            Text(single?.name ?: "${files.size} items", maxLines = 2, overflow = TextOverflow.Ellipsis)
+        },
         text = {
             Column(Modifier.verticalScrollCompat()) {
-                InfoLine("Path", file.absolutePath)
-                InfoLine("Size", size)
-                InfoLine("Modified", formatDate(file.lastModified(), settings.dateStyle))
-                InfoLine("Type", if (file.isDirectory) "Folder" else mimeOf(file))
-                if (file.isFile) {
+                if (single != null) {
+                    InfoLine("Path", single.absolutePath)
+                } else {
+                    val parent = files.map { it.parent }.distinct().singleOrNull()
+                    InfoLine("Location", parent ?: "Several folders")
+                }
+                InfoLine("Size", stats?.let { sizeText(it.bytes) + dots } ?: "Calculating…")
+                if (container) {
+                    InfoLine(
+                        "Contains",
+                        stats?.let { plural(it.files, "file") + ", " + plural(it.folders, "folder") + dots }
+                            ?: "Counting…"
+                    )
+                }
+                if (single != null) {
+                    InfoLine("Modified", formatDate(single.lastModified(), settings.dateStyle))
+                    InfoLine("Type", if (single.isDirectory) "Folder" else mimeOf(single))
+                }
+                val info = stats
+                if (more && info != null) {
+                    fun row(t: TypeStat): String {
+                        val percent = if (info.bytes > 0L) (t.bytes * 100 / info.bytes).toInt() else 0
+                        val share = if (percent == 0 && t.bytes > 0L) "<1" else "$percent"
+                        return plural(t.count, "file") + " · " + sizeText(t.bytes) + " · " + share + "%"
+                    }
+                    if (info.files == 0) {
+                        Text("No files inside", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text(
+                            "By category$dots",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                        info.categories.forEach { InfoLine(it.label, row(it)) }
+                        Text(
+                            "By file type",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                        info.extensions.take(15).forEach { InfoLine(it.label, row(it)) }
+                        val rest = info.extensions.drop(15)
+                        if (rest.isNotEmpty()) {
+                            InfoLine(
+                                "${rest.size} other types",
+                                row(TypeStat("", rest.sumOf { it.count }, rest.sumOf { it.bytes }))
+                            )
+                        }
+                        info.largest?.let { InfoLine("Largest file", it + " · " + sizeText(info.largestBytes)) }
+                    }
+                }
+                if (single != null && single.isFile) {
                     if (md5 == null && !hashing) {
                         TextButton(onClick = { hashing = true }) { Text("Calculate checksums") }
                     } else if (hashing) {
@@ -1850,7 +1906,12 @@ private fun InfoDialog(file: File, settings: Settings, onCopied: () -> Unit, onD
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
+        dismissButton = {
+            if (container) {
+                TextButton(onClick = { more = !more }) { Text(if (more) "Less info" else "More info") }
+            }
+        }
     )
 }
 
