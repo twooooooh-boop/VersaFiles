@@ -808,16 +808,28 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                         }
                                     )
                                 }
-                                if (single != null) {
+                                if (selectedFiles.isNotEmpty()) {
                                     DropdownMenuItem(
-                                        text = { Text("Copy path") },
+                                        text = { Text(if (single != null) "Copy path" else "Copy paths") },
                                         leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
                                         onClick = {
                                             moreOpen = false
-                                            clipboard.setText(AnnotatedString(single.absolutePath))
-                                            vm.showMessage("Path copied")
+                                            try {
+                                                // One path per line
+                                                clipboard.setText(
+                                                    AnnotatedString(selectedFiles.joinToString("\n") { it.absolutePath })
+                                                )
+                                                vm.showMessage(
+                                                    if (single != null) "Path copied"
+                                                    else "Copied ${selectedFiles.size} paths"
+                                                )
+                                            } catch (e: Exception) {
+                                                vm.showMessage("Too many paths for the clipboard")
+                                            }
                                         }
                                     )
+                                }
+                                if (single != null) {
                                     DropdownMenuItem(
                                         text = { Text("Rename") },
                                         leadingIcon = { Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null) },
