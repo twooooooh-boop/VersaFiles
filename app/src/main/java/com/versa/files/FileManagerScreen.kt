@@ -1281,7 +1281,20 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                 ) {
                 Column(Modifier.fillMaxSize()) {
                     if (dir != null) {
-                        Breadcrumbs(dir, roots) { vm.open(it) }
+                        PathRow(onHome = { vm.open(null) }) {
+                            Breadcrumbs(dir, roots) { vm.open(it) }
+                        }
+                        HorizontalDivider()
+                    } else if (cat != null) {
+                        // Read from the frame's key, so a page that is fading out keeps its own path
+                        val folder = locKey.substringAfter('|').removeSuffix("|search")
+                        PathRow(onHome = { vm.open(null) }) {
+                            CategoryCrumbs(
+                                cat.label,
+                                folder.substringAfterLast('/'),
+                                onCategory = { vm.openCategoryFolder(null) }
+                            )
+                        }
                         HorizontalDivider()
                     }
                     if (vm.searching) {
@@ -2252,6 +2265,69 @@ private fun SearchFilters(vm: FileManagerViewModel) {
                 selected = kinds.all { it in vm.searchKinds },
                 onClick = { vm.toggleSearchKinds(kinds) },
                 label = { Text(label) }
+            )
+        }
+    }
+}
+
+/** The path bar. Home stays pinned at the left however deep the path gets. */
+@Composable
+private fun PathRow(onHome: () -> Unit, path: @Composable () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .clickable(onClick = onHome),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.Home,
+                contentDescription = "Home",
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Box(Modifier.weight(1f)) { path() }
+    }
+}
+
+@Composable
+private fun CategoryCrumbs(category: String, folder: String, onCategory: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val last = MaterialTheme.colorScheme.primary
+        Text(
+            category,
+            maxLines = 1,
+            color = if (folder.isEmpty()) last else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(enabled = folder.isNotEmpty(), onClick = onCategory)
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+        )
+        if (folder.isNotEmpty()) {
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                folder,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = last,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
             )
         }
     }

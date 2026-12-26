@@ -1,5 +1,6 @@
 package com.versa.files
 
+import android.media.MediaMetadataRetriever
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -196,6 +197,22 @@ private fun EqualizerDialog(onDismiss: () -> Unit) {
     )
 }
 
+private fun readDuration(file: File): Long {
+    val r = MediaMetadataRetriever()
+    return try {
+        r.setDataSource(file.absolutePath)
+        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+    } catch (e: Throwable) {
+        0L
+    } finally {
+        try {
+            r.release()
+        } catch (e: Throwable) {
+            // nothing to free
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioPlayerScreen(onClose: () -> Unit, onStop: () -> Unit) {
@@ -222,11 +239,21 @@ fun AudioPlayerScreen(onClose: () -> Unit, onStop: () -> Unit) {
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+    // Some files (raw AAC, some MP3) give the player no length at first, so read it from the file too
+    var fileDuration by remember { mutableLongStateOf(0L) }
+    val playingFile = MediaEngine.currentFile
+    LaunchedEffect(playingFile) {
+        fileDuration = 0L
+        duration = 0L
+        val f = playingFile ?: return@LaunchedEffect
+        fileDuration = withContext(Dispatchers.IO) { readDuration(f) }
+        duration = fileDuration
+    }
     LaunchedEffect(player) {
         while (true) {
             position = player.currentPosition
             val d = player.duration
-            if (d > 0L) duration = d
+            duration = if (d > 0L) d else fileDuration
             now = System.currentTimeMillis()
             delay(250)
         }
@@ -335,7 +362,7 @@ fun AudioPlayerScreen(onClose: () -> Unit, onStop: () -> Unit) {
             }
 
             Slider(
-                value = (seekingPos ?: position).toFloat(),
+                value = if (duration > 0L) (seekingPos ?: position).toFloat() else 0f,
                 onValueChange = { seekingPos = it.toLong() },
                 onValueChangeFinished = {
                     seekingPos?.let { player.seekTo(it) }
@@ -346,7 +373,7 @@ fun AudioPlayerScreen(onClose: () -> Unit, onStop: () -> Unit) {
             Row(Modifier.fillMaxWidth()) {
                 Text(formatTime(seekingPos ?: position), style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.weight(1f))
-                Text(formatTime(duration), style = MaterialTheme.typography.labelMedium)
+                Text(if (duration > 0L) formatTime(duration) else "--:--", style = MaterialTheme.typography.labelMedium)
             }
 
             Row(
