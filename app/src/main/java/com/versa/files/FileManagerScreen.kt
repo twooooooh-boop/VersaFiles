@@ -1183,15 +1183,16 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
         },
         bottomBar = {
             val cb = vm.clipboard
-            if (cb != null && vm.page == Page.FILES) {
+            if (cb != null && vm.page == Page.FILES && cb.lowered) {
+                LoweredPasteBar(cb) { cb.lowered = false }
+            } else if (cb != null && vm.page == Page.FILES) {
                 val target = vm.pasteTarget()
                 val faded = target == null || vm.pasteMismatch() != null
                 BottomAppBar {
-                    Column(
-                        Modifier
-                            .padding(start = 16.dp)
-                            .weight(1f)
-                    ) {
+                    IconButton(onClick = { cb.lowered = true }) {
+                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Lower this bar")
+                    }
+                    Column(Modifier.weight(1f)) {
                         Text(
                             "${cb.files.size} item(s) to ${if (cb.move) "move" else "copy"}",
                             maxLines = 1,
@@ -1549,6 +1550,7 @@ FileRow(
         )
         is UiDialog.Compress -> CompressDialog(
             files = d.files,
+            defaultName = remember(d) { vm.archiveName(d.files) },
             onConfirm = { name, format ->
                 vm.compress(d.files, name, format)
                 dialog = null
@@ -1759,15 +1761,10 @@ private fun RenameDialog(
 @Composable
 private fun CompressDialog(
     files: List<File>,
+    defaultName: String,
     onConfirm: (String, ArchiveFormat) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val first = files.firstOrNull()
-    val defaultName = when {
-        files.size != 1 || first == null -> "Archive"
-        first.isDirectory -> first.name
-        else -> first.nameWithoutExtension
-    }
     var name by remember { mutableStateOf(defaultName) }
     var format by remember { mutableStateOf(ArchiveFormat.ZIP) }
     AlertDialog(
@@ -2270,6 +2267,27 @@ private fun SearchFilters(vm: FileManagerViewModel) {
     }
 }
 
+/** The paste bar pushed down to a thin strip; tapping it brings the buttons back. */
+@Composable
+private fun LoweredPasteBar(cb: PasteBuffer, onRaise: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(onClick = onRaise)
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Raise paste bar")
+        Spacer(Modifier.width(12.dp))
+        Text(
+            "${cb.files.size} item(s) to ${if (cb.move) "move" else "copy"}",
+            style = MaterialTheme.typography.labelMedium
+        )
+    }
+}
+
 /** The path bar. Home stays pinned at the left however deep the path gets. */
 @Composable
 private fun PathRow(onHome: () -> Unit, path: @Composable () -> Unit) {
@@ -2294,6 +2312,8 @@ private fun PathRow(onHome: () -> Unit, path: @Composable () -> Unit) {
                 modifier = Modifier.size(20.dp)
             )
         }
+        Spacer(Modifier.width(6.dp))
+        VerticalDivider(Modifier.height(20.dp))
         Box(Modifier.weight(1f)) { path() }
     }
 }

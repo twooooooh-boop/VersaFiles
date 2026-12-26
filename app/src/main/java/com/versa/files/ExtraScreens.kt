@@ -63,7 +63,8 @@ fun ArchiveScreen(vm: FileManagerViewModel) {
                             ),
                             modifier = Modifier.fillMaxWidth().focusRequester(focus)
                         )
-                        LaunchedEffect(Unit) { focus.requestFocus() }
+                        // A search that opens already filled in should not cover the result with the keyboard
+                        LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
                     } else {
                         Column {
                             Text(file?.name ?: "Archive", maxLines = 1, overflow = TextOverflow.Ellipsis)

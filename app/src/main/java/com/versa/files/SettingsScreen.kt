@@ -440,6 +440,12 @@ fun SettingsScreen(vm: FileManagerViewModel) {
                 vm.updateSettings(refreshList = true) { it.copy(extFix = i) }
             }
                 },
+                SettingEntry("File list", "Search exclude exclusion options Folders Files and folders") {
+            LabelText("Search \u201cExclude\u201d offers")
+            ChipRow(listOf("Folders", "Files", "Files and folders"), s.excludeType) { i ->
+                vm.updateSettings { it.copy(excludeType = i) }
+            }
+                },
                 SettingEntry("File list", "Folders first") {
             SwitchRow("Folders first", null, s.foldersFirst) { v ->
                 vm.updateSettings(refreshList = true) { it.copy(foldersFirst = v) }

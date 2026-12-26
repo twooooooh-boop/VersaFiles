@@ -12,8 +12,15 @@ import java.io.File
  * Phase 2 walks the folders to find everything MediaStore doesn't know (folders, unindexed files)
  * and streams results as they are found.
  */
+/** A file or folder found inside an archive. */
+data class ArchiveHit(val archive: File, val path: String, val name: String, val isDir: Boolean, val size: Long)
+
 object GlobalSearch {
     private const val MAX_RESULTS = 3000
+    private const val MAX_ARCHIVE_HITS = 500
+
+    private fun isExcluded(path: String, excluded: Set<String>): Boolean =
+        excluded.any { path == it || path.startsWith("$it/") }
 
     private fun isAppData(f: File): Boolean {
         val parent = f.parentFile ?: return false
@@ -85,13 +92,19 @@ object GlobalSearch {
         showHidden: Boolean,
         onResults: (List<FileItem>) -> Unit,
         onProgress: (Long) -> Unit,
-        active: () -> Boolean
+        active: () -> Boolean,
+        excluded: Set<String> = emptySet(),
+        inArchives: Boolean = false,
+        onArchiveHits: (List<ArchiveHit>) -> Unit = {}
     ) {
         val q = query.trim().lowercase()
         if (q.isEmpty() && kinds.isEmpty()) return
         val rootPaths = roots.map { it.absolutePath }
         val seen = HashSet<String>()
         val results = ArrayList<FileItem>()
+        // Only a typed name is looked up inside archives; a type alone would list nearly every entry
+        val lookInside = inArchives && q.isNotEmpty()
+        val archives = LinkedHashSet<File>()
 
         fun accept(f: File): Boolean {
             if (results.size >= MAX_RESULTS) return false
@@ -110,6 +123,7 @@ object GlobalSearch {
                 if (!active()) return
                 if (!inRoots(p, rootPaths)) continue
                 if (!showHidden && hasHiddenPart(p)) continue
+                if (isExcluded(p, excluded)) continue
                 if (p.contains("/Android/data/") || p.contains("/Android/obb/")) continue
                 val f = File(p)
                 if (!f.exists()) continue
@@ -127,7 +141,7 @@ object GlobalSearch {
             val walk = root.walkTopDown().maxDepth(25).onEnter { d ->
                 if (d == root) true
                 else if (!showHidden && d.name.startsWith(".")) false
-                else !isAppData(d)
+                else !isAppData(d) && d.absolutePath !in excluded
             }
             for (f in walk) {
                 if (!active()) return
@@ -143,10 +157,32 @@ object GlobalSearch {
                 }
                 if (f == root) continue
                 if (!showHidden && f.name.startsWith(".")) continue
+                if (f.absolutePath in excluded) continue
+                if (lookInside && kindOfExt(f.extension.lowercase()) == FileKind.ARCHIVE && f.isFile) archives.add(f)
                 if (!accept(f)) break
             }
         }
         onProgress(scanned)
         onResults(sortResults(results, q))
+
+        // phase 3: names inside the archives found on the way (slow, so it comes last)
+        val hits = ArrayList<ArchiveHit>()
+        for (archive in archives) {
+            if (!active() || hits.size >= MAX_ARCHIVE_HITS) break
+            val found = try {
+                ArchiveSession(archive).apply { load() }.search(q)
+            } catch (e: Throwable) {
+                emptyList() // password protected or damaged
+            }
+            var added = false
+            for (e in found) {
+                if (hits.size >= MAX_ARCHIVE_HITS) break
+                val kind = if (e.isDir) FileKind.FOLDER else kindOfExt(e.name.substringAfterLast('.', "").lowercase())
+                if (kinds.isNotEmpty() && kind !in kinds) continue
+                hits.add(ArchiveHit(archive, e.path, e.name, e.isDir, e.size))
+                added = true
+            }
+            if (added && active()) onArchiveHits(hits.toList())
+        }
     }
 }

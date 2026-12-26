@@ -60,7 +60,8 @@ data class Settings(
     val editorMaxKb: Int = 200,
     val thumbMask: Int = 31,
     val confirmDangerous: Boolean = true,
-    val extFix: Int = 0 // broken extensions: 0 ask, 1 fix automatically, 2 ignore
+    val extFix: Int = 0, // broken extensions: 0 ask, 1 fix automatically, 2 ignore
+    val excludeType: Int = 0 // what search exclusion offers: 0 folders, 1 files, 2 both
 )
 
 /** A ready-made look: mode, color, black background and corner style in one tap. */

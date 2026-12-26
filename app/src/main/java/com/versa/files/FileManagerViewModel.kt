@@ -34,7 +34,10 @@ enum class QuickFilter(val label: String, val kind: FileKind? = null) {
 
 enum class Page { FILES, TRASH, ANALYZER, DUPLICATES, CLEANER, CACHE, APPS, SHARE, ARCHIVE, ASSOCIATIONS, SEARCH, SETTINGS, FTP, BACKUP }
 
-data class PasteBuffer(val files: List<File>, val move: Boolean)
+data class PasteBuffer(val files: List<File>, val move: Boolean) {
+    /** The paste bar was pushed down out of the way. A new copy or cut shows it in full again. */
+    var lowered by mutableStateOf(false)
+}
 
 data class UiMessage(
     val id: Long,
@@ -310,6 +313,13 @@ class FileManagerViewModel : ViewModel() {
         private set
     var gFolder by mutableStateOf<File?>(null)
         private set
+    var gExcluded by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var gInArchives by mutableStateOf(false)
+        private set
+    var gArchiveHits by mutableStateOf<List<ArchiveHit>>(emptyList())
+        private set
+    private var archiveFromSearch = false
     var recentSearches by mutableStateOf<List<String>>(emptyList())
         private set
 
@@ -757,14 +767,23 @@ class FileManagerViewModel : ViewModel() {
             else -> all
         }
         val hidden = showHidden
+        val excluded = gExcluded
+        val inArchives = gInArchives
         gJob?.cancel()
         gJob = launchSafe {
+            var hits: List<ArchiveHit> = emptyList()
             val found = withContext(Dispatchers.IO) {
                 var latest: List<FileItem>? = null
-                GlobalSearch.run(ctx, q, kinds, roots, hidden, { latest = it.toList() }, {}, { isActive })
+                GlobalSearch.run(
+                    ctx, q, kinds, roots, hidden, { latest = it.toList() }, {}, { isActive },
+                    excluded, inArchives, { hits = it }
+                )
                 latest
             }
-            if (found != null) gResults = found
+            if (found != null) {
+                gResults = found
+                gArchiveHits = hits
+            }
         }
     }
 
@@ -928,6 +947,7 @@ class FileManagerViewModel : ViewModel() {
         assocEditor = null
         openRequest = null
         returnToSettings = false
+        archiveFromSearch = false
         when {
             target.isDirectory -> {
                 closePage()
@@ -940,6 +960,7 @@ class FileManagerViewModel : ViewModel() {
 
     fun showInFolder(file: File) {
         val parent = file.parentFile ?: return
+        archiveFromSearch = false
         closePage()
         open(parent)
         // The list scrolls to this file and highlights it for a few seconds
@@ -981,14 +1002,39 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun toggleSelect(path: String) {
+        if (path !in selected) bulkSelected = false
         selected = if (path in selected) selected - path else selected + path
     }
 
+    /** True when the selection came from Select all or Invert, so no item was tapped last. */
+    private var bulkSelected = false
+
+    /**
+     * Default name for a new archive. Like Windows, which uses the item you right-clicked, it takes
+     * the item selected last. After Select all it takes the folder's name, as 7-Zip does.
+     */
+    fun archiveName(files: List<File>): String {
+        fun nameOf(f: File): String {
+            val base = if (f.isDirectory) f.name else f.nameWithoutExtension
+            return base.ifBlank { f.name }.trimStart('.').ifBlank { "Archive" }
+        }
+        files.singleOrNull()?.let { return nameOf(it) }
+        if (!bulkSelected) {
+            val last = selected.lastOrNull()
+            val f = files.firstOrNull { it.absolutePath == last } ?: files.lastOrNull()
+            return f?.let { nameOf(it) } ?: "Archive"
+        }
+        val parent = files.mapNotNull { it.parentFile }.distinct().singleOrNull()
+        return if (parent == null || parent.absolutePath in rootPaths) "Archive" else parent.name
+    }
+
     fun selectAll() {
+        bulkSelected = true
         selected = selectableItems().map { it.path }.toSet()
     }
 
     fun invertSelection() {
+        bulkSelected = true
         selected = selectableItems().map { it.path }.filter { it !in selected }.toSet()
     }
 
@@ -1364,6 +1410,7 @@ class FileManagerViewModel : ViewModel() {
     fun openSearch(folder: File?) {
         gFolder = folder
         gScope = if (folder != null) 3 else 0
+        gExcluded = emptySet()
         page = Page.SEARCH
         restartSearch(0L)
     }
@@ -1374,6 +1421,7 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun setSearchScope(s: Int) {
+        if (s != gScope) gExcluded = emptySet()
         gScope = s
         restartSearch(0L)
     }
@@ -1381,6 +1429,22 @@ class FileManagerViewModel : ViewModel() {
     fun toggleSearchKind(kinds: Set<FileKind>) {
         gKinds = if (kinds.all { it in gKinds }) gKinds - kinds else gKinds + kinds
         restartSearch(0L)
+    }
+
+    fun setSearchExcluded(paths: Set<String>) {
+        gExcluded = paths
+        restartSearch(0L)
+    }
+
+    fun toggleSearchInArchives() {
+        gInArchives = !gInArchives
+        restartSearch(0L)
+    }
+
+    /** Opens the archive with its own search filled in, so the found entry is right there. */
+    fun openSearchHit(hit: ArchiveHit) {
+        openArchive(hit.archive)
+        archiveQuery = hit.name
     }
 
     fun rememberSearch() {
@@ -1408,6 +1472,7 @@ class FileManagerViewModel : ViewModel() {
         val ctx = appContext ?: return
         val q = gQuery
         val kinds = gKinds
+        gArchiveHits = emptyList()
         if (q.isBlank() && kinds.isEmpty()) {
             gResults = emptyList()
             gRunning = false
@@ -1422,6 +1487,8 @@ class FileManagerViewModel : ViewModel() {
             else -> all
         }
         val hidden = showHidden
+        val excluded = gExcluded
+        val inArchives = gInArchives
         gRunning = true
         gScanned = 0L
         gJob = launchSafe {
@@ -1431,7 +1498,10 @@ class FileManagerViewModel : ViewModel() {
                     ctx, q, kinds, roots, hidden,
                     { list -> gResults = list },
                     { n -> gScanned = n },
-                    { isActive }
+                    { isActive },
+                    excluded,
+                    inArchives,
+                    { list -> gArchiveHits = list }
                 )
             }
             gRunning = false
@@ -2026,6 +2096,8 @@ class FileManagerViewModel : ViewModel() {
     // ---------- archive browser ----------
 
     fun openArchive(file: File) {
+        // An archive opened from inside another one keeps the same way back
+        if (page != Page.ARCHIVE) archiveFromSearch = page == Page.SEARCH
         page = Page.ARCHIVE
         archiveFile = file
         archivePrefix = ""
@@ -2088,7 +2160,8 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun closeArchive() {
-        page = Page.FILES
+        page = if (archiveFromSearch) Page.SEARCH else Page.FILES
+        archiveFromSearch = false
         archiveFile = null
         archiveSession = null
         archiveItems = emptyList()

@@ -43,6 +43,10 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -239,6 +243,32 @@ fun SearchBody(vm: FileManagerViewModel) {
             }
         }
 
+        var picking by remember { mutableStateOf(false) }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = vm.gExcluded.isNotEmpty(),
+                onClick = { picking = true },
+                leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
+                label = {
+                    Text(if (vm.gExcluded.isEmpty()) "Exclude" else "Excluding ${vm.gExcluded.size}")
+                }
+            )
+            FilterChip(
+                selected = vm.gInArchives,
+                onClick = { vm.toggleSearchInArchives() },
+                label = { Text("Inside archives") }
+            )
+        }
+        if (picking) {
+            ExcludeDialog(vm, onDismiss = { picking = false })
+        }
+
         val idle = vm.gQuery.isBlank() && vm.gKinds.isEmpty()
         if (vm.gRunning) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -286,7 +316,8 @@ Row(
                 }
             }
         } else {
-            val count = vm.gResults.size
+            val hits = vm.gArchiveHits
+            val count = vm.gResults.size + hits.size
             Text(
                 if (vm.gRunning) "Searching\u2026 ${vm.gScanned} items checked  \u00b7  $count found"
                 else if (count == 0) "No results"
@@ -322,6 +353,24 @@ SearchResultRow(
                         onShowInFolder = { vm.showInFolder(item.file) }
                     )
 }
+                }
+                if (hits.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Inside archives",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                    items(hits) { hit ->
+                        WithDivider(start = 68.dp) {
+                            ArchiveHitRow(hit) {
+                                vm.rememberSearch()
+                                vm.openSearchHit(hit)
+                            }
+                        }
+                    }
                 }
                 item { Spacer(Modifier.height(24.dp)) }
             }
