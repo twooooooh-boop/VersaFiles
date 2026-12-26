@@ -130,7 +130,7 @@ fun ExcludeDialog(vm: FileManagerViewModel, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun ArchiveHitRow(hit: ArchiveHit, onClick: () -> Unit) {
+fun ArchiveHitRow(hit: ArchiveHit, location: List<String>, onClick: () -> Unit) {
     val st = LocalSettings.current
     Row(
         Modifier
@@ -147,13 +147,7 @@ fun ArchiveHitRow(hit: ArchiveHit, onClick: () -> Unit) {
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(hit.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                hit.archive.name + "/" + hit.path.substringBeforeLast('/', ""),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            PathLine(location)
             if (!hit.isDir) {
                 Text(
                     formatSize(hit.size, st.binaryUnits),

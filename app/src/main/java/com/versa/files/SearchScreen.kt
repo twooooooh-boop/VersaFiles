@@ -79,6 +79,7 @@ private val searchKindGroups = listOf(
 private fun SearchResultRow(
     item: FileItem,
     query: String,
+    location: List<String>,
     selected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -118,13 +119,7 @@ private fun SearchResultRow(
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyLarge
             )
-            Text(
-                item.file.parent ?: "",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            PathLine(location)
             val meta = if (item.isDir) formatDate(item.modified, st.dateStyle)
             else formatSize(item.size, st.binaryUnits) + "  ·  " + formatDate(item.modified, st.dateStyle)
             Text(
@@ -192,9 +187,34 @@ fun SearchTopBar(vm: FileManagerViewModel) {
 fun SearchBody(vm: FileManagerViewModel) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val hasSd = remember { storageRoots(context).size > 1 }
+    val roots = remember { storageRoots(context) }
+    val hasSd = roots.size > 1
+    // Inside "This folder" results, paths start at that folder; the bar above already shows the rest
+    val base = if (vm.gScope == 3) vm.gFolder else null
 
     Column(Modifier.fillMaxSize()) {
+        PathRow(onHome = {
+            vm.closePage()
+            vm.open(null)
+        }) {
+            val folder = base
+            if (folder != null) {
+                Breadcrumbs(folder, roots) {
+                    vm.closePage()
+                    vm.open(it)
+                }
+            } else {
+                Text(
+                    when (vm.gScope) {
+                        1 -> "Internal storage"
+                        2 -> "SD card"
+                        else -> "Whole device"
+                    },
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -332,6 +352,9 @@ Row(
 SearchResultRow(
                         item = item,
                         query = vm.gQuery,
+                        location = remember(item.path, base, roots) {
+                            pathParts(item.file.parentFile, roots, base)
+                        },
                         selected = item.path in vm.selected,
                         onClick = {
                             if (vm.selected.isNotEmpty()) {
@@ -365,7 +388,11 @@ SearchResultRow(
                     }
                     items(hits) { hit ->
                         WithDivider(start = 68.dp) {
-                            ArchiveHitRow(hit) {
+                            val location = remember(hit, base, roots) {
+                                pathParts(hit.archive.parentFile, roots, base) + hit.archive.name +
+                                    hit.path.split('/').dropLast(1)
+                            }
+                            ArchiveHitRow(hit, location) {
                                 vm.rememberSearch()
                                 vm.openSearchHit(hit)
                             }

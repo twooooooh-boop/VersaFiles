@@ -2290,7 +2290,7 @@ private fun LoweredPasteBar(cb: PasteBuffer, onRaise: () -> Unit) {
 
 /** The path bar. Home stays pinned at the left however deep the path gets. */
 @Composable
-private fun PathRow(onHome: () -> Unit, path: @Composable () -> Unit) {
+internal fun PathRow(onHome: () -> Unit, path: @Composable () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -2354,7 +2354,7 @@ private fun CategoryCrumbs(category: String, folder: String, onCategory: () -> U
 }
 
 @Composable
-private fun Breadcrumbs(dir: File, roots: List<StorageRoot>, onNavigate: (File) -> Unit) {
+internal fun Breadcrumbs(dir: File, roots: List<StorageRoot>, onNavigate: (File) -> Unit) {
     val crumbs = remember(dir, roots) {
         val root = roots
             .filter {
