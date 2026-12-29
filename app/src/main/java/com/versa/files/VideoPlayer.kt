@@ -324,7 +324,9 @@ fun VideoPlayerScreen(
         if (external == null) MediaEngine.player(context)
         else ExoPlayer.Builder(
             context.applicationContext,
-            DefaultRenderersFactory(context.applicationContext).setEnableDecoderFallback(true)
+            DefaultRenderersFactory(context.applicationContext)
+                .setEnableDecoderFallback(true)
+                .forceEnableMediaCodecAsynchronousQueueing()
         ).setAudioAttributes(AudioAttributes.DEFAULT, true).setHandleAudioBecomingNoisy(true).build()
     }
     if (external != null) (activity as? VideoViewActivity)?.player = exo

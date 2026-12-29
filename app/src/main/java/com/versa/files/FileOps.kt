@@ -259,8 +259,9 @@ object FileOps {
 
     /** "a.zip (2)" -> "a (2).zip". Null when the name is fine. */
     fun fixedName(file: File): String? {
-        if (file.isDirectory) return null
+        // The name is tested first: asking the disk about every file made big folders stutter
         val m = strayNumber.matchEntire(file.name) ?: return null
+        if (file.isDirectory) return null
         val (base, ext, num) = m.destructured
         // Only real file types, so a name like "notes.draft (1)" is left alone.
         val e = ext.lowercase()

@@ -349,6 +349,32 @@ class FileManagerViewModel : ViewModel() {
 
     private var rootPaths: Set<String> = emptySet()
     private var loadJob: Job? = null
+
+    /** Lists already loaded, so going back to a place shows it at once while it is read again. */
+    private val listCache = object : LinkedHashMap<String, List<FileItem>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<FileItem>>?) = size > 30
+    }
+
+    private fun listKey(): String {
+        val spec = locationSortSpec
+        val place = category?.let { "cat:" + it.name + "|" + categoryDir?.absolutePath }
+            ?: currentDir?.absolutePath
+        return "$place|${spec?.sort ?: sortBy}|${spec?.asc ?: ascending}|$showHidden|${settings.foldersFirst}"
+    }
+
+    /** Shows the remembered list straight away when there is one, then refreshes it without a spinner. */
+    private fun showPlace() {
+        val sort = locationSortSpec?.sort ?: sortBy
+        // Folder sizes and counts are filled in bit by bit, so those orders would jump around if reused
+        val cached = if (sort == SortBy.SIZE || sort == SortBy.COUNT) null else listCache[listKey()]
+        if (cached == null) {
+            refresh()
+        } else {
+            allItems = cached
+            loading = false
+            refresh(quiet = true)
+        }
+    }
     private var analyzerJob: Job? = null
     private var dupJob: Job? = null
     private var cleanJob: Job? = null
@@ -593,7 +619,7 @@ class FileManagerViewModel : ViewModel() {
         viewExts = emptySet()
         quick = emptySet()
         if (dir != null) {
-            refresh()
+            showPlace()
         } else {
             loading = false
             loadRecent()
@@ -623,7 +649,7 @@ class FileManagerViewModel : ViewModel() {
         viewKinds = emptySet()
         viewExts = emptySet()
         quick = emptySet()
-        refresh()
+        showPlace()
     }
 
     fun openCategoryFolder(dir: File?) {
@@ -636,7 +662,7 @@ class FileManagerViewModel : ViewModel() {
         viewKinds = emptySet()
         viewExts = emptySet()
         quick = emptySet()
-        refresh()
+        showPlace()
     }
 
     /** Back inside a category folder goes up one step, not straight to the category list. */
@@ -648,7 +674,7 @@ class FileManagerViewModel : ViewModel() {
         viewKinds = emptySet()
         viewExts = emptySet()
         quick = emptySet()
-        refresh()
+        showPlace()
     }
 
     private fun categoryTargetDir(): File? {
@@ -854,6 +880,7 @@ class FileManagerViewModel : ViewModel() {
         val cSort: SortBy? = if (cat != null) spec?.sort else null
         val cAsc = spec?.asc ?: false
         val ctx = appContext
+        val key = listKey()
         loadJob = launchSafe {
             if (!quiet) loading = true
             if (q.isNotBlank()) delay(250)
@@ -879,6 +906,7 @@ class FileManagerViewModel : ViewModel() {
                 }
             }
             allItems = result
+            if (!searchOn) listCache[key] = result
             if (cat == null && dir != null && !searchOn) checkBrokenNames(result) else brokenNames = emptyList()
             if (!searchOn && (viewKinds.isNotEmpty() || viewExts.isNotEmpty())) {
                 val kindsNow = result.map { it.kind }.toSet()

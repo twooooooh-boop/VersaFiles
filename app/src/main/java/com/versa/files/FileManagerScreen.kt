@@ -252,8 +252,11 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
         // Runs only while the app is on screen, and checks at once on coming back.
         watchOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
             while (true) {
+                val started = android.os.SystemClock.uptimeMillis()
                 active.checkFolderChanged()
-                kotlinx.coroutines.delay(2000)
+                // A huge or slow folder is checked less often, so the check never crowds out browsing
+                val took = android.os.SystemClock.uptimeMillis() - started
+                kotlinx.coroutines.delay(maxOf(3000L, took * 20))
             }
         }
     }

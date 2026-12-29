@@ -104,6 +104,7 @@ object MediaEngine {
         // Decoder fallback lets playback continue on phones whose preferred decoder fails
         val renderers = DefaultRenderersFactory(context.applicationContext)
             .setEnableDecoderFallback(true)
+            .forceEnableMediaCodecAsynchronousQueueing()
         val p = ExoPlayer.Builder(context.applicationContext, renderers)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)

@@ -220,7 +220,12 @@ object Thumbs {
         val r = MediaMetadataRetriever()
         try {
             r.setDataSource(file.absolutePath)
-            val frame = r.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            // Ask for a small frame: decoding a full 4K one just to shrink it is very slow
+            val small = if (Build.VERSION.SDK_INT >= 27) {
+                r.getScaledFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, px * 2, px * 2)
+            } else null
+            val frame = small
+                ?: r.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 ?: r.getFrameAtTime(0L)
                 ?: return null
             return scaleDown(frame, px)

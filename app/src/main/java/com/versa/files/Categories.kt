@@ -114,26 +114,52 @@ object Categories {
     }
 
     @Suppress("DEPRECATION")
-    fun query(context: Context, c: Category, showHidden: Boolean, limit: Int = 3000): List<FileItem> {
+    fun query(
+        context: Context,
+        c: Category,
+        showHidden: Boolean,
+        limit: Int = 3000,
+        under: String? = null
+    ): List<FileItem> {
         val uri = MediaStore.Files.getContentUri("external")
         val data = MediaStore.Files.FileColumns.DATA
         val (selection, args) = selectionFor(c)
         val out = ArrayList<FileItem>()
         val cursor = context.contentResolver.query(
             uri,
-            arrayOf(data),
+            arrayOf(data, MediaStore.Files.FileColumns.SIZE),
             selection,
             args,
             "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
         ) ?: return out
+        // Pictures, videos and sounds are never folders, so that question can be skipped for them
+        val media = c == Category.IMAGES || c == Category.VIDEOS || c == Category.AUDIO
         cursor.use {
             val idx = it.getColumnIndexOrThrow(data)
+            val sizeIdx = it.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
             while (it.moveToNext() && out.size < limit) {
                 val path = it.getString(idx) ?: continue
-                val f = File(path)
-                if (!f.isFile) continue
+                if (under != null && !path.startsWith(under)) continue
                 if (!showHidden && isHiddenPath(path)) continue
-                out.add(toItem(f))
+                val f = File(path)
+                // One look at the disk per file: 0 means it is gone. Size comes from Android's index.
+                val modified = f.lastModified()
+                if (modified == 0L || (!media && !f.isFile)) continue
+                var size = it.getLong(sizeIdx)
+                if (size <= 0L) size = f.length()
+                val name = path.substringAfterLast('/')
+                out.add(
+                    FileItem(
+                        file = f,
+                        name = name,
+                        nameKey = name.lowercase(),
+                        path = path,
+                        isDir = false,
+                        size = size,
+                        modified = modified,
+                        kind = kindOfExt(name.substringAfterLast('.', "").lowercase())
+                    )
+                )
             }
         }
         return out
@@ -194,7 +220,7 @@ object Categories {
         val prefix = dir.absolutePath + "/"
         val files = ArrayList<FileItem>()
         val below = LinkedHashMap<String, MutableList<FileItem>>()
-        for (entry in query(context, c, showHidden, 200000)) {
+        for (entry in query(context, c, showHidden, 200000, prefix)) {
             val p = entry.path
             if (!p.startsWith(prefix)) continue
             val rest = p.substring(prefix.length)
