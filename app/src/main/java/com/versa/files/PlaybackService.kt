@@ -2,6 +2,7 @@ package com.versa.files
 
 import android.app.PendingIntent
 import android.content.Intent
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
@@ -11,7 +12,13 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val builder = MediaSession.Builder(this, MediaEngine.player(this))
+        // In the notification and on headsets too, "previous" means the previous file, not "start again"
+        val player = object : ForwardingPlayer(MediaEngine.player(this)) {
+            override fun seekToPrevious() {
+                seekToPreviousMediaItem()
+            }
+        }
+        val builder = MediaSession.Builder(this, player)
         val launch = packageManager.getLaunchIntentForPackage(packageName)
         if (launch != null) {
             builder.setSessionActivity(

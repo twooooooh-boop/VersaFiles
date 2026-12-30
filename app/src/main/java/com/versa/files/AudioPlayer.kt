@@ -223,6 +223,9 @@ fun AudioPlayerScreen(onClose: () -> Unit, onStop: () -> Unit) {
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var seekingPos by remember { mutableStateOf<Long?>(null) }
+    var seekable by remember { mutableStateOf(true) }
+    var hasPrevious by remember { mutableStateOf(false) }
+    var hasNext by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var showEq by remember { mutableStateOf(false) }
     var speedMenu by remember { mutableStateOf(false) }
@@ -252,6 +255,10 @@ fun AudioPlayerScreen(onClose: () -> Unit, onStop: () -> Unit) {
     LaunchedEffect(player) {
         while (true) {
             position = player.currentPosition
+            hasPrevious = player.hasPreviousMediaItem()
+            hasNext = player.hasNextMediaItem()
+            // Only call it unseekable once the file has actually been read
+            seekable = player.playbackState != Player.STATE_READY || player.isCurrentMediaItemSeekable
             val d = player.duration
             duration = if (d > 0L) d else fileDuration
             now = System.currentTimeMillis()
@@ -368,8 +375,16 @@ fun AudioPlayerScreen(onClose: () -> Unit, onStop: () -> Unit) {
                     seekingPos?.let { player.seekTo(it) }
                     seekingPos = null
                 },
-                valueRange = 0f..maxOf(1f, duration.toFloat())
+                valueRange = 0f..maxOf(1f, duration.toFloat()),
+                enabled = seekable && duration > 0L
             )
+            if (!seekable) {
+                Text(
+                    "This file can\u2019t be skipped through",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Row(Modifier.fillMaxWidth()) {
                 Text(formatTime(seekingPos ?: position), style = MaterialTheme.typography.labelMedium)
                 Spacer(Modifier.weight(1f))
@@ -391,7 +406,7 @@ fun AudioPlayerScreen(onClose: () -> Unit, onStop: () -> Unit) {
                         else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(onClick = { player.seekToPrevious() }) {
+                IconButton(onClick = { player.seekToPreviousMediaItem() }, enabled = hasPrevious) {
                     Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(36.dp))
                 }
                 FilledIconButton(
@@ -404,7 +419,7 @@ fun AudioPlayerScreen(onClose: () -> Unit, onStop: () -> Unit) {
                         modifier = Modifier.size(40.dp)
                     )
                 }
-                IconButton(onClick = { player.seekToNext() }) {
+                IconButton(onClick = { player.seekToNextMediaItem() }, enabled = hasNext) {
                     Icon(Icons.Default.SkipNext, contentDescription = "Next", modifier = Modifier.size(36.dp))
                 }
                 IconButton(onClick = {

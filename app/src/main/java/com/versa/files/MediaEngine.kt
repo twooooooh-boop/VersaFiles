@@ -16,6 +16,8 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -105,7 +107,13 @@ object MediaEngine {
         val renderers = DefaultRenderersFactory(context.applicationContext)
             .setEnableDecoderFallback(true)
             .forceEnableMediaCodecAsynchronousQueueing()
+        // Raw AAC, AMR and some MP3 files carry no seek table; this lets the player work out where to jump
+        val sources = DefaultMediaSourceFactory(
+            context.applicationContext,
+            DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+        )
         val p = ExoPlayer.Builder(context.applicationContext, renderers)
+            .setMediaSourceFactory(sources)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)

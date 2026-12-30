@@ -104,6 +104,8 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -327,6 +329,11 @@ fun VideoPlayerScreen(
             DefaultRenderersFactory(context.applicationContext)
                 .setEnableDecoderFallback(true)
                 .forceEnableMediaCodecAsynchronousQueueing()
+        ).setMediaSourceFactory(
+            DefaultMediaSourceFactory(
+                context.applicationContext,
+                DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+            )
         ).setAudioAttributes(AudioAttributes.DEFAULT, true).setHandleAudioBecomingNoisy(true).build()
     }
     if (external != null) (activity as? VideoViewActivity)?.player = exo
