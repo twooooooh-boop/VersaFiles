@@ -246,6 +246,30 @@ object Categories {
     }
 
     @Suppress("DEPRECATION")
+    /** Files anywhere on the device whose name ends like "photo.jpg (1)", found through Android's index. */
+    fun strayNamed(context: Context): List<File> {
+        val data = MediaStore.Files.FileColumns.DATA
+        val out = ArrayList<File>()
+        val cursor = context.contentResolver.query(
+            MediaStore.Files.getContentUri("external"),
+            arrayOf(data),
+            "$data LIKE ?",
+            arrayOf("%(%)"),
+            null
+        ) ?: return out
+        cursor.use {
+            val idx = it.getColumnIndexOrThrow(data)
+            while (it.moveToNext()) {
+                val path = it.getString(idx) ?: continue
+                // App data and hidden places are left alone: they are not the person's downloads
+                if (path.contains("/Android/") || path.contains("/.")) continue
+                val f = File(path)
+                if (FileOps.fixedName(f) != null && f.isFile) out.add(f)
+            }
+        }
+        return out
+    }
+
     fun recent(context: Context, limit: Int, showHidden: Boolean): List<FileItem> {
         val uri = MediaStore.Files.getContentUri("external")
         val data = MediaStore.Files.FileColumns.DATA

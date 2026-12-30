@@ -74,15 +74,7 @@ fun ArchiveScreen(vm: FileManagerViewModel) {
                         // A search that opens already filled in should not cover the result with the keyboard
                         LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
                     } else {
-                        Column {
-                            Text(file?.name ?: "Archive", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "/" + vm.archivePrefix,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(file?.name ?: "Archive", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 navigationIcon = {
@@ -110,11 +102,27 @@ fun ArchiveScreen(vm: FileManagerViewModel) {
         }
     ) { padding ->
         val place = vm.archivePrefix to (query != null)
+        Column(
+            Modifier
+                .padding(padding)
+                .fillMaxSize()
+        ) {
+        PathRow(onHome = { vm.leaveArchive(null) }) {
+            ArchiveCrumbs(
+                archive = file,
+                prefix = vm.archivePrefix,
+                onFolder = { vm.leaveArchive(it) },
+                onInside = {
+                    if (it != vm.archivePrefix || vm.archiveQuery != null) vm.archiveOpenDir(it)
+                }
+            )
+        }
+        HorizontalDivider()
         AnimatedContent(
             targetState = place,
             modifier = Modifier
-                .padding(padding)
-                .fillMaxSize(),
+                .weight(1f)
+                .fillMaxWidth(),
             transitionSpec = {
                 // Deeper slides in from the right, Back from the left
                 val side = if (targetState.first.length >= initialState.first.length) 1 else -1
@@ -206,6 +214,7 @@ Row(
                     }
                 }
             }
+        }
         }
         }
     }
