@@ -170,7 +170,10 @@ object GlobalSearch {
         for (archive in archives) {
             if (!active() || hits.size >= MAX_ARCHIVE_HITS) break
             val found = try {
-                ArchiveSession(archive).apply { load() }.search(q)
+                ArchiveSession(archive).apply {
+                    load()
+                    indexNested(File(context.cacheDir, "archive_tmp"))
+                }.search(q)
             } catch (e: Throwable) {
                 emptyList() // password protected or damaged
             }

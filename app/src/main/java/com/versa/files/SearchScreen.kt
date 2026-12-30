@@ -390,7 +390,7 @@ SearchResultRow(
                         WithDivider(start = 68.dp) {
                             val location = remember(hit, base, roots) {
                                 pathParts(hit.archive.parentFile, roots, base) + hit.archive.name +
-                                    hit.path.split('/').dropLast(1)
+                                    hit.path.replace("!/", "/").split('/').dropLast(1)
                             }
                             ArchiveHitRow(hit, location) {
                                 vm.rememberSearch()

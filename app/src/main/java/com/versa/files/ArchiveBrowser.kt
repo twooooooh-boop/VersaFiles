@@ -71,7 +71,10 @@ private class SevenExtractCallback(
  * Lets the user browse the inside of almost any archive without extracting it.
  * Zip-like files use java.util.zip; everything else (rar, 7z, tar.*, iso, cab, ...) uses 7-Zip-JBinding.
  */
-class ArchiveSession(private val archive: File) {
+class ArchiveSession(val archive: File) {
+    /** What is inside the archives that are inside this one, as "inner.zip!/folder/file". */
+    @Volatile
+    private var nested: List<ArchiveEntryItem>? = null
     private var zipMode = true
     private var raw: List<RawEntry> = emptyList()
     private var entries: List<ArchiveEntryItem> = emptyList()
@@ -172,9 +175,54 @@ class ArchiveSession(private val archive: File) {
     fun search(query: String): List<ArchiveEntryItem> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
-        return entries.filter { it.name.contains(q, ignoreCase = true) }
+        return (entries + nested.orEmpty()).filter { it.name.contains(q, ignoreCase = true) }
             .distinctBy { it.path }
             .sortedWith(compareByDescending<ArchiveEntryItem> { it.isDir }.thenBy { it.name.lowercase() })
+    }
+
+    /**
+     * Lists the archives inside this one, up to three deep, so search can find what they hold.
+     * Each is unpacked to a temporary folder, read and deleted. Done once; limits keep it from
+     * filling the phone.
+     */
+    fun indexNested(tmp: File) {
+        if (nested != null) return
+        var budget = 500L * 1024 * 1024
+        val found = ArrayList<ArchiveEntryItem>()
+        fun walk(session: ArchiveSession, prefix: String, depth: Int) {
+            for (e in session.entries) {
+                if (e.isDir || kindOfExt(e.name.substringAfterLast('.', "").lowercase()) != FileKind.ARCHIVE) continue
+                if (e.size > budget || found.size > 20000) continue
+                budget -= e.size
+                var copy: File? = null
+                try {
+                    val file = session.extractToCache(tmp, e.path)
+                    copy = file
+                    val inner = ArchiveSession(file).apply { load() }
+                    val at = "$prefix${e.path}!/"
+                    inner.entries.forEach { found.add(it.copy(path = at + it.path)) }
+                    if (depth < 3) walk(inner, at, depth + 1)
+                } catch (x: Throwable) {
+                    // password protected or damaged: it just is not searched
+                } finally {
+                    copy?.parentFile?.deleteRecursively()
+                }
+            }
+        }
+        walk(this, "", 1)
+        nested = found
+    }
+
+    /** Unpacks as far as needed to reach a nested path: the archive that holds it, and the path there. */
+    fun resolve(path: String, tmp: File): Pair<ArchiveSession, String> {
+        var session = this
+        var rest = path
+        while (rest.contains("!/")) {
+            val file = session.extractToCache(tmp, rest.substringBefore("!/"))
+            session = ArchiveSession(file).apply { load() }
+            rest = rest.substringAfter("!/")
+        }
+        return session to rest
     }
 
     /**

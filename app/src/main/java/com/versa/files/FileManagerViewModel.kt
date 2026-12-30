@@ -2219,6 +2219,13 @@ class FileManagerViewModel : ViewModel() {
     fun archiveSearchResults(query: String): List<ArchiveEntryItem> =
         archiveSession?.search(query) ?: emptyList()
 
+    /** Reads the archives inside the open one, so its search covers them too. */
+    suspend fun indexArchive() {
+        val s = archiveSession ?: return
+        val ctx = appContext ?: return
+        withContext(Dispatchers.IO) { s.indexNested(File(ctx.cacheDir, "archive_tmp")) }
+    }
+
     fun archiveOpenDir(path: String) {
         archiveQuery = null
         archivePrefix = path
@@ -2269,11 +2276,23 @@ class FileManagerViewModel : ViewModel() {
         val base = if (selectedOnly && archiveQuery == null) archivePrefix else ""
         archiveSelected = emptySet()
         val p = TaskProgress()
+        val cache = appContext?.cacheDir
         runTask("Extracting…", progress = p) {
-            val parent = file.parentFile ?: throw IllegalStateException("No parent folder")
+            // A zip opened from inside a zip sits in temporary storage, so its files go to Download
+            val temporary = cache != null && file.absolutePath.startsWith(cache.absolutePath)
+            val parent = (if (temporary) {
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            } else file.parentFile) ?: throw IllegalStateException("No parent folder")
             val dest = FileOps.uniqueFile(parent, file.nameWithoutExtension)
             try {
-                s.extract(sel, base, dest, p)
+                val nestedPicks = sel?.filter { it.contains("!/") }.orEmpty()
+                val plain = sel?.minus(nestedPicks.toSet())
+                if (plain == null || plain.isNotEmpty()) s.extract(plain, base, dest, p)
+                for (pick in nestedPicks) {
+                    val (holder, inner) = s.resolve(pick, File(cache, "archive_tmp"))
+                    val up = inner.substringBeforeLast('/', "")
+                    holder.extract(setOf(inner), if (up.isEmpty()) "" else "$up/", dest, p, keepBoth = true)
+                }
             } catch (e: Throwable) {
                 dest.deleteRecursively()
                 throw e
@@ -2286,14 +2305,22 @@ class FileManagerViewModel : ViewModel() {
         val s = archiveSession ?: return
         val ctx = appContext ?: return
         launchSafe {
-            busy = "Opening ${entry.name}…"
+            busy = "Opening ${entry.name}\u2026"
+            val tmp = File(ctx.cacheDir, "archive_tmp")
             val result = withContext(Dispatchers.IO) {
-                runCatching { s.extractToCache(File(ctx.cacheDir, "archive_tmp"), entry.path) }
+                runCatching {
+                    val (holder, inner) = s.resolve(entry.path, tmp)
+                    // A folder inside a nested archive is shown by opening that archive
+                    if (entry.isDir) holder.archive else holder.extractToCache(tmp, inner)
+                }
             }
             busy = null
             val f = result.getOrNull()
             if (f == null) {
                 showMessage("Can't open this file")
+            } else if (entry.isDir) {
+                openArchive(f)
+                archiveQuery = entry.name
             } else {
                 val item = toItem(f)
                 openFileFlow(item, listOf(item))

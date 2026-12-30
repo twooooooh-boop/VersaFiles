@@ -41,8 +41,16 @@ fun ArchiveScreen(vm: FileManagerViewModel) {
     val st = LocalSettings.current
     val file = vm.archiveFile
     val query = vm.archiveQuery
+    var readingNested by remember { mutableStateOf(false) }
+    LaunchedEffect(file, query != null, vm.archiveLoading) {
+        if (query != null && !vm.archiveLoading) {
+            readingNested = true
+            vm.indexArchive()
+            readingNested = false
+        }
+    }
     val shown = if (query.isNullOrBlank()) vm.archiveItems
-    else remember(query, vm.archiveLoading) { vm.archiveSearchResults(query) }
+    else remember(query, vm.archiveLoading, readingNested) { vm.archiveSearchResults(query) }
     val listState = remember(query) { androidx.compose.foundation.lazy.LazyListState() }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     // Each folder inside the archive remembers where it was scrolled, so Back returns to the same spot
@@ -143,7 +151,9 @@ fun ArchiveScreen(vm: FileManagerViewModel) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             } else if (rows.isEmpty()) {
                 Text(
-                    if (query.isNullOrBlank()) "This folder is empty" else "No matches",
+                    if (query.isNullOrBlank()) "This folder is empty"
+                    else if (readingNested) "Looking inside the zips\u2026"
+                    else "No matches",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.Center)
                 )
@@ -161,7 +171,7 @@ Row(
                                 .combinedClickable(
                                     onClick = {
                                         if (vm.archiveSelected.isNotEmpty()) vm.toggleArchiveSelect(e.path)
-                                        else if (e.isDir) {
+                                        else if (e.isDir && !e.path.contains("!/")) {
                                             scrolls.remove(e.path + "/")
                                             vm.archiveOpenDir(e.path + "/")
                                         }
@@ -187,7 +197,7 @@ Row(
                                 )
                                 if (!query.isNullOrBlank()) {
                                     Text(
-                                        "/" + e.path.substringBeforeLast('/', ""),
+                                        "/" + e.path.substringBeforeLast('/', "").replace("!/", "/"),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.bodySmall,
