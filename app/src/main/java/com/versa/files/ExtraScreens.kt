@@ -2,6 +2,12 @@ package com.versa.files
 
 import android.os.Environment
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +45,8 @@ fun ArchiveScreen(vm: FileManagerViewModel) {
     else remember(query, vm.archiveLoading) { vm.archiveSearchResults(query) }
     val listState = remember(query) { androidx.compose.foundation.lazy.LazyListState() }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    // Each folder inside the archive remembers where it was scrolled, so Back returns to the same spot
+    val scrolls = remember(file) { HashMap<String, androidx.compose.foundation.lazy.LazyListState>() }
     fun goBack() {
         if (vm.archiveQuery != null) vm.setArchiveSearch(null)
         else if (!vm.archiveUp()) vm.closeArchive()
@@ -101,22 +109,39 @@ fun ArchiveScreen(vm: FileManagerViewModel) {
             )
         }
     ) { padding ->
-        Box(
-            Modifier
+        val place = vm.archivePrefix to (query != null)
+        AnimatedContent(
+            targetState = place,
+            modifier = Modifier
                 .padding(padding)
-                .fillMaxSize()
-        ) {
+                .fillMaxSize(),
+            transitionSpec = {
+                // Deeper slides in from the right, Back from the left
+                val side = if (targetState.first.length >= initialState.first.length) 1 else -1
+                (slideInHorizontally(tween(Motion.ENTER)) { side * it / 5 } +
+                    fadeIn(tween(Motion.FADE_IN, delayMillis = Motion.FADE_IN_DELAY))) togetherWith
+                    fadeOut(tween(Motion.FADE_OUT))
+            },
+            label = "archive"
+        ) { target ->
+        // The page that is fading out keeps the list it had
+        val kept = remember { arrayOf(shown) }
+        if (target == place) kept[0] = shown
+        val rows = kept[0]
+        val state = if (target.second) listState
+        else scrolls.getOrPut(target.first) { androidx.compose.foundation.lazy.LazyListState() }
+        Box(Modifier.fillMaxSize()) {
             if (vm.archiveLoading) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
-            } else if (shown.isEmpty()) {
+            } else if (rows.isEmpty()) {
                 Text(
                     if (query.isNullOrBlank()) "This folder is empty" else "No matches",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.Center)
                 )
             } else {
-                LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                    items(shown, key = { it.path }) { e ->
+                LazyColumn(Modifier.fillMaxSize(), state = state) {
+                    items(rows, key = { it.path }) { e ->
                         val isSel = e.path in vm.archiveSelected
                         val bg = if (isSel) MaterialTheme.colorScheme.secondaryContainer
                         else androidx.compose.ui.graphics.Color.Transparent
@@ -128,7 +153,10 @@ Row(
                                 .combinedClickable(
                                     onClick = {
                                         if (vm.archiveSelected.isNotEmpty()) vm.toggleArchiveSelect(e.path)
-                                        else if (e.isDir) vm.archiveOpenDir(e.path + "/")
+                                        else if (e.isDir) {
+                                            scrolls.remove(e.path + "/")
+                                            vm.archiveOpenDir(e.path + "/")
+                                        }
                                         else vm.openArchiveEntry(e)
                                     },
                                     onLongClick = { vm.toggleArchiveSelect(e.path) }
@@ -178,6 +206,7 @@ Row(
                     }
                 }
             }
+        }
         }
     }
 }

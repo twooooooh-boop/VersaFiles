@@ -4,6 +4,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import android.os.Environment
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -319,7 +320,7 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 Page.SEARCH, Page.FILES -> Box(Modifier.fillMaxSize())
             }
         }
-        active.editing?.let { f ->
+        Appear(active.editing) { f ->
             TextEditor(
                 file = f,
                 fontSize = active.settings.editorFontSize,
@@ -327,15 +328,13 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 onNotify = { active.showMessage(it) }
             )
         }
-        active.pdfFile?.let { f ->
-            PdfViewerScreen(f) { active.closePdf() }
-        }
-        active.hexFile?.let { f -> HexViewerScreen(f) { active.closeHex() } }
-        active.bigText?.let { f -> LargeTextScreen(f) { active.closeBigText() } }
-        active.webFile?.let { f -> WebViewerScreen(f) { active.closeWeb() } }
-        active.dbFile?.let { f -> SqliteViewerScreen(f) { active.closeDb() } }
-        active.docFile?.let { f -> DocViewerScreen(f) { active.closeDoc() } }
-        active.axmlDoc?.let { d ->
+        Appear(active.pdfFile) { f -> PdfViewerScreen(f) { active.closePdf() } }
+        Appear(active.hexFile) { f -> HexViewerScreen(f) { active.closeHex() } }
+        Appear(active.bigText) { f -> LargeTextScreen(f) { active.closeBigText() } }
+        Appear(active.webFile) { f -> WebViewerScreen(f) { active.closeWeb() } }
+        Appear(active.dbFile) { f -> SqliteViewerScreen(f) { active.closeDb() } }
+        Appear(active.docFile) { f -> DocViewerScreen(f) { active.closeDoc() } }
+        Appear(active.axmlDoc) { d ->
             TextViewerScreen(d.title, "decoded binary XML (read only)", d.text) { active.closeAxml() }
         }
         active.assocEditor?.let { e ->
@@ -365,7 +364,7 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 onFallback = { active.playerFallback(it) }
             )
         }
-        if (active.audioOpen && MediaEngine.audioActive) {
+        Appear(if (active.audioOpen && MediaEngine.audioActive) Unit else null) {
             AudioPlayerScreen(
                 onClose = { active.closeAudioScreen() },
                 onStop = { active.stopAudio() }
@@ -380,7 +379,7 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                     .navigationBarsPadding()
             )
         }
-        active.viewer?.let { s ->
+        Appear(active.viewer) { s ->
             ImageViewer(
                 state = s,
                 trashEnabled = active.settings.trashEnabled,
@@ -391,7 +390,7 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
                 onEdit = { active.editImage(it) }
             )
         }
-        active.editingImage?.let { f ->
+        Appear(active.editingImage) { f ->
             ImageEditorScreen(
                 file = f,
                 onClose = { active.closeImageEditor() },
@@ -2267,6 +2266,23 @@ private fun SearchFilters(vm: FileManagerViewModel) {
                 label = { Text(label) }
             )
         }
+    }
+}
+
+/** Fades a full-screen viewer in and out instead of letting it pop. It keeps its content while leaving. */
+@Composable
+private fun <T : Any> Appear(value: T?, content: @Composable (T) -> Unit) {
+    val last = remember { arrayOfNulls<Any>(1) }
+    if (value != null) last[0] = value
+    AnimatedVisibility(
+        visible = value != null,
+        enter = fadeIn(tween(Motion.FADE_IN)) +
+            slideInVertically(tween(Motion.ENTER, easing = FastOutSlowInEasing)) { it / 12 },
+        exit = fadeOut(tween(Motion.EXIT))
+    ) {
+        @Suppress("UNCHECKED_CAST")
+        val shown = last[0] as T?
+        if (shown != null) content(shown)
     }
 }
 
