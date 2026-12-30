@@ -264,7 +264,9 @@ fun FileManagerScreen(vm0: FileManagerViewModel, tabs: TabsViewModel) {
     AutoReload(active)
     val activeNow = androidx.compose.runtime.rememberUpdatedState(active)
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        // Catches downloads that arrived while the app was in the background
         val a = activeNow.value
+        a.sweepBrokenNames()
         BulkQueue.onResume(
             context,
             say = { t, label, act -> a.showMessage(t, label, act) },
@@ -840,7 +842,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                             dialog = UiDialog.Rename(single)
                                         }
                                     )
-                                    if (vm.page == Page.SEARCH && single != null) {
+                                    if (vm.showsSearch && single != null) {
                                         DropdownMenuItem(
                                             text = { Text("Show in folder") },
                                             leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
@@ -865,7 +867,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                         }
                     }
                 )
-            } else if (vm.page == Page.SEARCH) {
+            } else if (vm.showsSearch) {
                 SearchTopBar(vm)
             } else {
                 TopAppBar(
@@ -1185,9 +1187,9 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
         },
         bottomBar = {
             val cb = vm.clipboard
-            if (cb != null && vm.page == Page.FILES && cb.lowered) {
+            if (cb != null && !vm.showsSearch && cb.lowered) {
                 LoweredPasteBar(cb) { cb.lowered = false }
-            } else if (cb != null && vm.page == Page.FILES) {
+            } else if (cb != null && !vm.showsSearch) {
                 val target = vm.pasteTarget()
                 val faded = target == null || vm.pasteMismatch() != null
                 BottomAppBar {
@@ -1230,7 +1232,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                 dir != null -> dir.absolutePath
                 else -> "home"
             } + (if (vm.searching) "|search" else "")
-            if (vm.page == Page.SEARCH) {
+            if (vm.showsSearch) {
                 SearchBody(vm)
             } else {
             val liveKey = locKey

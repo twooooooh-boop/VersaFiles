@@ -127,10 +127,17 @@ class FileManagerViewModel : ViewModel() {
     }
     val filterActive: Boolean
         get() = !searching && (viewKinds.isNotEmpty() || viewExts.isNotEmpty())
+    /**
+     * What the screen underneath is showing. Full-screen pages are drawn on top of it, so it must not
+     * rearrange itself when one opens, or the list visibly jumps as the page slides in.
+     */
+    val showsSearch: Boolean
+        get() = page == Page.SEARCH || (page == Page.ARCHIVE && archiveFromSearch)
+
     /** The filter makes sense for file lists only, not for Home, the category overview or search. */
     val filterApplicable: Boolean
         get() {
-            if (searching || page != Page.FILES) return false
+            if (searching || showsSearch) return false
             val c = category
             return if (c != null) (!c.byFolder || categoryDir != null) else currentDir != null
         }
@@ -534,6 +541,7 @@ class FileManagerViewModel : ViewModel() {
         val s = transform(settings)
         settings = s
         prefs?.saveSettings(s)
+        sweepBrokenNames()
         if (refreshList) refresh()
     }
 
@@ -736,6 +744,7 @@ class FileManagerViewModel : ViewModel() {
 
     fun loadRecent(auto: Boolean = false) {
         val ctx = appContext ?: return
+        sweepBrokenNames()
         val hidden = showHidden
         val t = trash
         launchSafe {
@@ -837,6 +846,52 @@ class FileManagerViewModel : ViewModel() {
         files.forEach { extFixSeen.add(it.absolutePath) }
         if (always) updateSettings { it.copy(extFix = 1) }
         if (fix) fixExtensions(files)
+    }
+
+    private var sweeping = false
+
+    /**
+     * With automatic fixing on, renames broken names everywhere on the device, so the files turn up
+     * in Recents and the categories without their folder ever being opened.
+     */
+    fun sweepBrokenNames() {
+        val ctx = appContext ?: return
+        if (settings.extFix != 1 || sweeping) return
+        sweeping = true
+        val failedBefore = HashSet(extFixSeen)
+        launchSafe {
+            try {
+                val failed = ArrayList<String>()
+                val done = withContext(Dispatchers.IO) {
+                    val touched = ArrayList<File>()
+                    var count = 0
+                    for (f in Categories.strayNamed(ctx)) {
+                        if (f.absolutePath in failedBefore) continue
+                        // A file written a moment ago may still be downloading; it is picked up next time
+                        if (System.currentTimeMillis() - f.lastModified() < 10_000L) continue
+                        val name = FileOps.fixedName(f) ?: continue
+                        val parent = f.parentFile ?: continue
+                        val target = FileOps.uniqueFile(parent, name)
+                        if (f.renameTo(target)) {
+                            count++
+                            touched.add(f)
+                            touched.add(target)
+                        } else {
+                            failed.add(f.absolutePath)
+                        }
+                    }
+                    scanFiles(touched)
+                    count
+                }
+                extFixSeen.addAll(failed)
+                if (done > 0) {
+                    showMessage("Fixed $done file names")
+                    autoReload(false)
+                }
+            } finally {
+                sweeping = false
+            }
+        }
     }
 
     private var watchPath = ""
@@ -2185,6 +2240,13 @@ class FileManagerViewModel : ViewModel() {
 
     fun clearArchiveSelection() {
         archiveSelected = emptySet()
+    }
+
+    /** Leaves the archive viewer for a folder (null is Home), even when it was opened from search. */
+    fun leaveArchive(dir: File?) {
+        archiveFromSearch = false
+        closePage()
+        open(dir)
     }
 
     fun closeArchive() {
