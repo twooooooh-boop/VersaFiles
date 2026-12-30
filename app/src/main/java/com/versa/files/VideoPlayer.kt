@@ -462,8 +462,8 @@ fun VideoPlayerScreen(
             }
         }
         exo.addListener(listener)
-        // Jumping by 10 s or dragging the bar lands on the nearest keyframe, which is much faster
-        exo.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        // Land exactly where asked. Snapping to the nearest keyframe made the bar jump after letting go
+        exo.setSeekParameters(SeekParameters.DEFAULT)
         view.keepScreenOn = true
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
         onDispose {
@@ -511,7 +511,7 @@ fun VideoPlayerScreen(
             bufState.longValue = exo.bufferedPosition
             val d = exo.duration
             if (d > 0L && d != duration) duration = d
-            delay(250)
+            delay(50)
         }
     }
     LaunchedEffect(exo) {

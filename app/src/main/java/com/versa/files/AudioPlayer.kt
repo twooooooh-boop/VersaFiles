@@ -262,7 +262,7 @@ fun AudioPlayerScreen(onClose: () -> Unit, onStop: () -> Unit) {
             val d = player.duration
             duration = if (d > 0L) d else fileDuration
             now = System.currentTimeMillis()
-            delay(250)
+            delay(50)
         }
     }
 
@@ -372,7 +372,11 @@ fun AudioPlayerScreen(onClose: () -> Unit, onStop: () -> Unit) {
                 value = if (duration > 0L) (seekingPos ?: position).toFloat() else 0f,
                 onValueChange = { seekingPos = it.toLong() },
                 onValueChangeFinished = {
-                    seekingPos?.let { player.seekTo(it) }
+                    // Keep the thumb where it was let go; the next position reading is a moment away
+                    seekingPos?.let {
+                        player.seekTo(it)
+                        position = it
+                    }
                     seekingPos = null
                 },
                 valueRange = 0f..maxOf(1f, duration.toFloat()),
