@@ -120,7 +120,13 @@ private fun loadImage(file: File, maxPx: Int, rotation: Int): LoadedImage? {
             val src = ImageDecoder.createSource(file)
             val d = ImageDecoder.decodeDrawable(src) { decoder, info, _ ->
                 val longest = maxOf(info.size.width, info.size.height)
-                decoder.setTargetSampleSize(maxOf(1, longest / maxPx))
+                if (longest > maxPx) {
+                    val f = maxPx.toFloat() / longest
+                    decoder.setTargetSize(
+                        maxOf(1, (info.size.width * f).toInt()),
+                        maxOf(1, (info.size.height * f).toInt())
+                    )
+                }
             }
             if (d is AnimatedImageDrawable) {
                 return LoadedImage(null, d, d.intrinsicWidth, d.intrinsicHeight)

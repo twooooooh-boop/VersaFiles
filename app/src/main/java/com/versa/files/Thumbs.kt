@@ -42,6 +42,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlin.math.sqrt
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -152,7 +153,7 @@ object Thumbs {
 
     private fun create(context: Context, file: File, kind: FileKind, px: Int): Bitmap? =
         when (kind) {
-            FileKind.IMAGE -> decodeImage(file, px)
+            FileKind.IMAGE -> decodeImage(file, px * 2)
             FileKind.VIDEO -> videoFrame(file, px)
             FileKind.AUDIO -> audioArt(file, px)
             FileKind.APK -> apkIcon(context, file, px)
@@ -160,17 +161,44 @@ object Thumbs {
             else -> null
         }
 
+    /** Android refuses to draw a bitmap over 100 MB, so every decode stays well under that. */
+    private const val MAX_BITMAP_BYTES = 72L * 1024 * 1024
+
+    /** Decodes an image of any size. The longest side of the result is at most [maxPx]. */
     fun decodeImage(file: File, maxPx: Int): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= maxPx && bounds.outHeight / (sample * 2) >= maxPx) {
-            sample *= 2
-        }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        val raw = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+        val raw = decodeBounded(maxPx) { BitmapFactory.decodeFile(file.absolutePath, it) } ?: return null
         return applyExif(file, raw)
+    }
+
+    fun decodeBytes(bytes: ByteArray, maxPx: Int): Bitmap? =
+        decodeBounded(maxPx) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, it) }
+
+    private fun decodeBounded(maxPx: Int, decode: (BitmapFactory.Options) -> Bitmap?): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        decode(bounds)
+        val w = bounds.outWidth
+        val h = bounds.outHeight
+        if (w <= 0 || h <= 0) return null
+        // 16-bit and HDR images take twice the memory per pixel
+        val pixelBytes = if (bounds.outConfig == Bitmap.Config.RGBA_F16) 8 else 4
+        val scale = minOf(
+            1.0,
+            maxPx.toDouble() / maxOf(w, h),
+            sqrt((MAX_BITMAP_BYTES / pixelBytes).toDouble() / (w.toLong() * h))
+        )
+        var sample = 1
+        while (sample * 2 <= 1.0 / scale) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            // The sample size only halves, so the decoder does the rest of the shrinking
+            val rest = scale * sample
+            if (rest < 0.999) {
+                inScaled = true
+                inDensity = 10_000
+                inTargetDensity = (rest * 10_000).toInt()
+            }
+        }
+        return decode(opts)?.also { it.density = Bitmap.DENSITY_NONE }
     }
 
     private fun applyExif(file: File, bmp: Bitmap): Bitmap {
@@ -239,7 +267,7 @@ object Thumbs {
         try {
             r.setDataSource(file.absolutePath)
             val art = r.embeddedPicture ?: return null
-            val b = BitmapFactory.decodeByteArray(art, 0, art.size) ?: return null
+            val b = decodeBytes(art, px * 2) ?: return null
             return scaleDown(b, px)
         } finally {
             r.release()

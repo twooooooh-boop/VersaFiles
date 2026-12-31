@@ -68,6 +68,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.sqrt
 
 private class PdfHolder(private val file: File) {
     private var pfd: ParcelFileDescriptor? = null
@@ -97,9 +98,11 @@ private class PdfHolder(private val file: File) {
                 try {
                     val page = r.openPage(index)
                     try {
-                        val scale = width.toFloat() / page.width
-                        val h = (page.height * scale).toInt().coerceAtLeast(1)
-                        val bmp = Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888)
+                        // Very tall pages are rendered narrower, to stay within 16 million pixels
+                        val ratio = page.height.toDouble() / page.width
+                        val w = minOf(width.toDouble(), sqrt(16_000_000 / ratio)).toInt().coerceAtLeast(1)
+                        val h = (w * ratio).toInt().coerceAtLeast(1)
+                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                         bmp.eraseColor(AColor.WHITE)
                         page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                         bmp

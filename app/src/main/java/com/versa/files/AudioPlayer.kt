@@ -4,7 +4,6 @@ import android.media.MediaMetadataRetriever
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -116,7 +115,7 @@ fun rememberAlbumArt(): State<Bitmap?> {
     return produceState<Bitmap?>(null, bytes, file) {
         value = withContext(Dispatchers.IO) {
             try {
-                val fromTags = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                val fromTags = bytes?.let { Thumbs.decodeBytes(it, 1024) }
                 fromTags ?: file?.let { folderCover(it) }
             } catch (t: Throwable) {
                 null

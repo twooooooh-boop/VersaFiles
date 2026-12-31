@@ -403,7 +403,10 @@ fun ImageEditorScreen(file: File, onClose: () -> Unit, onSaved: (File) -> Unit) 
 
     fun push(nb: Bitmap) {
         base?.let { undo.add(it) }
-        while (undo.size > 6) undo.removeAt(0)
+        // Each step is a full copy of the picture, so limit the memory as well as the count
+        while (undo.size > 1 && (undo.size > 6 || undo.sumOf { it.allocationByteCount.toLong() } > 96L * 1024 * 1024)) {
+            undo.removeAt(0)
+        }
         redo.clear()
         base = nb
         dirty = true
