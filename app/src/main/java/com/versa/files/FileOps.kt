@@ -358,3 +358,22 @@ fun shareFiles(context: Context, files: List<File>) {
         AppToast.show(context, "Could not share: ${e.message}")
     }
 }
+
+/** The new path of each file in a batch rename. A number whose name is [taken] is skipped. */
+fun batchTargets(
+    files: List<File>,
+    base: String,
+    exts: List<String>,
+    start: Int,
+    taken: (File) -> Boolean
+): List<File> {
+    var num = start
+    return files.mapIndexed { i, f ->
+        var target: File
+        do {
+            target = File(f.parentFile, FileOps.cleanName(FileOps.joinName("$base ($num)", exts[i])))
+            num++
+        } while (taken(target))
+        target
+    }
+}

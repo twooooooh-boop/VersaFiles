@@ -2015,37 +2015,40 @@ class FileManagerViewModel : ViewModel() {
         }
     }
 
+    /** [files] in the order they were tapped. After Select all or Invert that is the on-screen order. */
+    fun inSelectionOrder(files: List<File>): List<File> {
+        val order = selected.withIndex().associate { it.value to it.index }
+        return files.sortedBy { order[it.absolutePath] ?: Int.MAX_VALUE }
+    }
+
+    /** Numbers follow the order of [files]. */
     fun batchRename(files: List<File>, base: String, newExt: String, start: Int) {
         selected = emptySet()
         runTask("Renaming…") {
             val b = FileOps.cleanName(base)
             if (b.isEmpty()) throw IllegalArgumentException("Invalid name")
-            val sorted = files.sortedWith(
-                Comparator<File> { x, y -> naturalCompare(x.name.lowercase(), y.name.lowercase()) }
-            )
             // Read extensions before the temp rename, while folders are still recognisable.
-            val exts = sorted.map { f ->
+            val exts = files.map { f ->
                 if (f.isDirectory) "" else newExt.ifBlank { FileOps.splitName(f).second }
             }
-            val temps = ArrayList<Pair<File, File>>()
-            sorted.forEachIndexed { i, f ->
-                val tmp = File(f.parentFile, ".versa_tmp_${System.nanoTime()}_$i")
-                if (!f.renameTo(tmp)) throw IllegalStateException("Rename failed: ${f.name}")
-                temps.add(f to tmp)
-            }
-            var num = start
-            temps.forEachIndexed { i, (orig, tmp) ->
-                val parent = orig.parentFile ?: throw IllegalStateException("No parent folder")
-                var target = File(parent, FileOps.cleanName(FileOps.joinName("$b ($num)", exts[i])))
-                while (target.exists()) {
-                    num++
-                    target = File(parent, FileOps.cleanName(FileOps.joinName("$b ($num)", exts[i])))
+            val temps = ArrayList<File>()
+            val done = ArrayList<File>()
+            try {
+                files.forEachIndexed { i, f ->
+                    val tmp = File(f.parentFile, ".versa_tmp_${System.nanoTime()}_$i")
+                    if (!f.renameTo(tmp)) throw IllegalStateException("Rename failed: ${f.name}")
+                    temps.add(tmp)
                 }
-                num++
-                if (!tmp.renameTo(target)) {
-                    tmp.renameTo(orig)
-                    throw IllegalStateException("Rename failed: ${orig.name}")
+                val targets = batchTargets(files, b, exts, start) { it.exists() }
+                temps.forEachIndexed { i, tmp ->
+                    if (!tmp.renameTo(targets[i])) throw IllegalStateException("Rename failed: ${files[i].name}")
+                    done.add(targets[i])
                 }
+            } catch (e: Exception) {
+                // Put everything back, so nothing is left hidden under a temp name.
+                done.indices.reversed().forEach { done[it].renameTo(temps[it]) }
+                temps.indices.reversed().forEach { temps[it].renameTo(files[it]) }
+                throw e
             }
             "Renamed ${files.size} items"
         }

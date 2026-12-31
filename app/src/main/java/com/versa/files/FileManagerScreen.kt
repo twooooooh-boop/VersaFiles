@@ -731,7 +731,7 @@ private fun FilesContent(vm: FileManagerViewModel, tabs: TabsViewModel) {
                                         leadingIcon = { Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null) },
                                         onClick = {
                                             moreOpen = false
-                                            dialog = UiDialog.BatchRename(selectedFiles)
+                                            dialog = UiDialog.BatchRename(vm.inSelectionOrder(selectedFiles))
                                         }
                                     )
                                 }
@@ -1726,13 +1726,16 @@ private fun RenameDialog(
                 }
                 Spacer(Modifier.height(8.dp))
                 val preview = if (batch) {
-                    val sorted = files.sortedWith(
-                        Comparator<File> { x, y -> naturalCompare(x.name.lowercase(), y.name.lowercase()) }
-                    )
-                    val lines = sorted.take(3).mapIndexed { i, f ->
-                        val e = if (f.isDirectory) "" else ext.ifBlank { FileOps.splitName(f).second }
-                        "${f.name}  →  ${FileOps.joinName("${name.trim()} (${start + i})", e)}"
+                    val shown = files.take(3)
+                    val exts = shown.map { f ->
+                        if (f.isDirectory) "" else ext.trim().trimStart('.').ifBlank { FileOps.splitName(f).second }
                     }
+                    // Names held by the selected files are free, because they are all being renamed.
+                    val own = files.map { it.absolutePath.lowercase() }.toSet()
+                    val targets = batchTargets(shown, FileOps.cleanName(name), exts, start) {
+                        it.exists() && it.absolutePath.lowercase() !in own
+                    }
+                    val lines = shown.mapIndexed { i, f -> "${f.name}  →  ${targets[i].name}" }
                     lines.joinToString("\n") + if (files.size > 3) "\n… ${files.size - 3} more" else ""
                 } else {
                     "New name: ${FileOps.joinName(name, if (hasFiles) ext else "")}"
